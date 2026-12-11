@@ -2,7 +2,7 @@
    Un teléfono crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -679,7 +679,7 @@ function tvHTML(v){
       lines.push([r.got.includes(tp.pid)?'ok':'bad', r.got.includes(tp.pid) ? `${tp.name} acertó y se queda con la carta` : cur.turnSlot == null ? `${tp.name} no alcanzó a ubicarla` : `${tp.name} se equivocó`]);
       cur.chal.forEach(x => lines.push([r.ok[x.pid]?'ok':'bad', r.ok[x.pid] ? `${pName(v,x.pid)} desafió bien${r.got.includes(x.pid)?' y se roba la carta':''}` : `${pName(v,x.pid)} desafió y perdió su ficha`]));
     } else v.players.filter(p=>p.plays).forEach(p => { const ok = r.ok[p.pid]; lines.push([ok?'ok':'bad', ok==null ? `${p.name} no la ubicó` : ok ? `${p.name} acertó` : `${p.name} se equivocó`]); });
-    if(cur.quiz){ const who = r.quizOk.map(pid=>pName(v,pid)); lines.push(['ok', who.length ? `Adivinaron el artista: ${who.join(', ')}` : 'Nadie adivinó el artista']); }
+    if(cur.quiz){ const who = r.quizOk.map(pid=>pName(v,pid)); lines.push([who.length?'ok':'bad', who.length ? `Adivinaron el artista: ${who.join(', ')}` : `Nadie adivinó el artista (era ${cur.answer})`]); }
     main += `<div class="res tvres">${lines.map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':'close')}<span>${esc(t)}</span></div>`).join('')}</div>`;
     const show = mode === 'turnos' ? [r.got[0] ? v.players.find(p=>p.pid===r.got[0]) : tp] : v.players.filter(p=>p.plays);
     show.filter(Boolean).forEach(p => {
@@ -768,6 +768,7 @@ function playHTML(v){
       h += `<div class="howto">${ic('here')}<span>${UI.sel==null ? 'Toca dónde va la canción en tu línea' : 'Bien. Ahora toca <b>Confirmar</b> (o elige otro lugar)'}</span></div>`;
       h += `<div class="sec">${tlHTML(mine.tl, {pick:true, sel:UI.sel})}</div>`;
       h += `<div class="sticky">${mode==='turnos' && me.tokens>0 && UI.sel==null ? `<button class="ghost" id="g-skip">${ic('skip')}Saltar canción</button>` : ''}<button class="main" id="g-place" ${UI.sel==null?'disabled':''}>${ic('check')}${UI.sel==null?'Elige un lugar':'Confirmar'}</button></div>`;
+      h += quiz.replace('No reemplaza ubicar la canción.', 'Respóndelo antes de confirmar: no reemplaza ubicar la canción.');
     } else if(myTurn){
       h += `<div class="sec">${tlHTML(mine.tl, {tags:{[cur.mine]:{txt:'Tu elección', cls:'c'}}})}</div>${quiz}`;
     } else {
@@ -822,7 +823,7 @@ function revealHTML(v){
   } else {
     v.players.filter(p=>p.plays).forEach(p => { const ok = r.ok[p.pid]; lines.push([ok?'ok':'bad', ok==null ? `${p.name} no la ubicó` : ok ? `${p.name} acertó` : `${p.name} se equivocó`]); });
   }
-  if(cur.quiz){ const who = r.quizOk.map(pid=>pName(v,pid)); lines.push(['ok', who.length ? `Adivinaron el artista y ganan una ficha: ${who.join(', ')}` : 'Nadie adivinó el artista']); }
+  if(cur.quiz){ const who = r.quizOk.map(pid=>pName(v,pid)); lines.push([who.length?'ok':'bad', who.length ? `Adivinaron el artista y ganan una ficha: ${who.join(', ')}` : `Nadie adivinó el artista (era ${cur.answer})`]); }
   h += `<div class="res">${lines.map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':'close')}<span>${esc(t)}</span></div>`).join('')}</div>`;
   if(cur.winners && cur.winners.length) h += `<div class="panel"><h3>${esc(cur.winners.map(pid=>pName(v,pid)).join(' y '))} llegó a la meta</h3></div>`;
   // línea relevante: la mía si gané la carta o la jugué; si no, la del jugador del turno
