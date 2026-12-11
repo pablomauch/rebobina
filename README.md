@@ -1,8 +1,8 @@
-# Rebobina · v1.1.2
+# Rebobina · v1.2.0
 
 Juego musical para jugar en grupo: suena una canción y cada jugador la ubica, según su año, en su propia línea de tiempo. Gana quien junte primero las cartas de la meta.
 
-- **Un anfitrión, todos conectados:** un teléfono crea la sala (código de 4 letras o QR) y hace sonar la música. Los demás entran desde su celular con el enlace, sin instalar nada. Un TV o notebook puede entrar como pantalla grande.
+- **Un anfitrión, todos conectados:** un teléfono crea la sala (código de 4 letras o QR) y hace sonar la música. Los demás entran desde su celular con el enlace, sin instalar nada. Un TV o notebook puede entrar como pantalla grande, o ser el anfitrión (con «Yo también juego» apagado): en pantallas anchas se usa una vista especial para televisor con las líneas en fila, el año revelado en grande y el código + QR siempre visibles.
 - **Modos:** por turnos con desafíos (gastando fichas) o todos a la vez. Meta, tiempo y fichas configurables.
 - **¿Quién canta?:** mientras suena, todos adivinan el artista entre 4 opciones; acertar da una ficha.
 - **Música:** Spotify Premium (canciones completas, en la app de Spotify o un parlante) o clips de 30 s sin cuenta (iTunes, con Deezer de respaldo).

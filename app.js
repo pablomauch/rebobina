@@ -2,7 +2,7 @@
    Un teléfono crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '1.1.2';
+const VERSION = '1.2.0';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -604,7 +604,9 @@ function render(v){
   if(!v){ g.innerHTML = `<div class="status"><div class="who"><h3>Conectando con la sala ${esc(C && C.code)}</h3><p>Un momento…</p></div><div class="eq"><i></i><i></i><i></i><i></i></div></div><button class="ghost" id="g-exit">Cancelar</button>`; $('#g-exit').onclick = leaveC; return; }
   if(v.k !== UI.k){ UI.k = v.k; UI.sel = null; }
   const me = v.me || {}, cur = v.cur, mine = v.players.find(p=>isMe(v,p.pid));
-  document.body.classList.toggle('tv', !!me.tv);
+  const tv = isTV(v); LASTV = v;
+  document.body.classList.toggle('tvmode', tv);
+  if(tv){ g.innerHTML = tvHTML(v); bindGame(v); drawTvQr(v); startCd(v); if(v.phase === 'end') confetti(); afterFx(v); return; }
   let h = `<div class="gtop"><button class="icon" id="g-exit" aria-label="Salir">${ic('close')}</button><span class="code">${esc(v.code)}</span><span style="flex:1"></span>${me.plays && v.phase!=='lobby' ? tokShort(me.tokens) : ''}</div>`;
   if(C && C.lost) h += `<div class="banner">Se cortó la conexión. Reconectando…</div>`;
 
@@ -617,6 +619,88 @@ function render(v){
   startCd(v);
   if(v.phase === 'end' && v.rank && v.rank[0] && isMe(v, v.rank[0].pid)) confetti();
   afterFx(v);
+}
+
+/* ====================== VISTA TELEVISOR ====================== */
+let LASTV = null;
+const isTV = v => !!v && ((v.me && v.me.tv) || (v.isHost && v.hostPlays === false)) && innerWidth >= 800;
+let rzT; addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(() => { if(LASTV && $('#s-game').classList.contains('on')) render(LASTV); }, 200); });
+const joinURL = code => location.origin + location.pathname + '?sala=' + code;
+function drawTvQr(v){
+  document.querySelectorAll('[data-qr]').forEach(el => { if(el.childElementCount || !window.QRCode) return; const n = +el.dataset.qr;
+    try{ new QRCode(el, {text:joinURL(v.code), width:n, height:n, correctLevel:QRCode.CorrectLevel.M}); }catch(e){} });
+}
+/* línea horizontal: tarjetas en fila; tags = {slot: {txt, cls}} marca huecos entre cartas */
+function tlRowHTML(tl, o){
+  o = o || {}; let h = '<div class="trow">';
+  for(let i=0;i<=tl.length;i++){
+    if(o.tags && o.tags[i]) h += `<div class="tmark ${o.tags[i].cls||''}"><span>${o.tags[i].txt}</span></div>`;
+    else if(o.gaps) h += '<div class="tgap"></div>';
+    if(i < tl.length){ const s = tl[i]; h += `<div class="tile ${s.id===o.newId?'new':''}" style="--dc:${decCol(s.y)}"><b>${s.y}</b><span class="tt">${esc(s.t)}</span><span class="ar">${esc(s.a)}</span></div>`; }
+  }
+  if(!tl.length && !(o.tags && o.tags[0])) h += '<div class="tile empty">Sin cartas</div>';
+  return h + '</div>';
+}
+function tvBoardHTML(v){
+  const goal = v.set.goal, turn = v.cur && v.cur.turn, placed = v.cur ? v.cur.placed : [];
+  return `<div class="tvboard">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="tbp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div class="nm"><b>${esc(p.name)}</b>${tokShort(p.tokens)}</div>${v.set.mode==='todos' && v.phase==='place' ? `<span class="ok-dot ${placed.includes(p.pid)?'on':''}">${ic('check')}</span>` : ''}<span class="ct">${p.tl.length}<small>/${goal}</small></span><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div>`).join('')}</div>`;
+}
+function tvHTML(v){
+  const cur = v.cur, ph = v.phase, mode = v.set.mode;
+  const tp = cur && cur.turn ? v.players.find(p=>p.pid===cur.turn) : null;
+  let title = '', sub = '';
+  if(ph === 'lobby'){ title = 'Únete a la sala'; sub = 'Escanea el QR o entra a la app con el código'; }
+  else if(ph === 'loading'){ title = 'Buscando la canción…'; sub = tp ? 'Turno de '+tp.name : 'Todos a la vez'; }
+  else if(ph === 'place'){ title = mode==='turnos' ? 'Turno de '+tp.name : '¡Todos a la vez!'; sub = mode==='turnos' ? tp.name+' está ubicando la canción' : `${cur.placed.length} de ${v.players.filter(p=>p.plays&&p.online).length} ya la ubicaron`; }
+  else if(ph === 'challenge'){ title = '¿Alguien desafía?'; sub = cur.turnSlot == null ? tp.name+' no alcanzó a ubicarla' : 'Quien tenga fichas puede elegir otro lugar en la línea de '+tp.name; }
+  else if(ph === 'reveal'){ title = 'Era de '+cur.song.y; sub = cur.song.t+', '+cur.song.a; }
+  else if(ph === 'end'){ title = 'Fin de la partida'; sub = ''; }
+  let h = `<div class="tvtop"><button class="icon" id="g-exit" aria-label="Salir">${ic('close')}</button><div class="wordmark">Rebobina</div><div class="tvtitle"><h2>${esc(title)}</h2>${sub?`<p>${esc(sub)}</p>`:''}</div>${['place','challenge'].includes(ph) ? cdHTML() : ''}<div class="tvjoin"><div><span class="mut">Sala</span><b>${esc(v.code)}</b></div><div class="qrbox" data-qr="96"></div></div></div>`;
+  if(C && C.lost) h += `<div class="banner">Se cortó la conexión. Reconectando…</div>`;
+
+  if(ph === 'lobby'){
+    h += `<div class="tvgrid lob"><div class="tvmain"><div class="tvhero"><div class="qrbig" data-qr="260"></div><div><p class="mut">Código de la sala</p><div class="giantcode">${esc(v.code)}</div><p class="mut">${esc(joinURL(v.code).replace(/^https?:\/\//,''))}</p></div></div>
+      <div class="tvplayers">${v.players.map((p,i)=>`<div class="tvp ${p.online?'':'off'}">${avHTML(p.name,i)}<b>${esc(p.name)}</b>${p.host && !p.plays ? '<span class="mut">pone la música</span>' : ''}</div>`).join('') || '<p class="mut">Esperando jugadores…</p>'}</div></div>
+      ${v.isHost ? `<div class="tvside">${hostLobbyHTML(v)}</div>` : `<div class="tvside"><div class="panel"><h3>${mode==='turnos'?'Por turnos, con desafíos':'Todos a la vez'}</h3><p class="mut">Gana quien junte ${v.set.goal} cartas. Esperando que el anfitrión empiece.</p></div></div>`}</div>`;
+    return h;
+  }
+  if(ph === 'end'){
+    const r = v.rank || [], w = r[0];
+    h += `<div class="tvgrid"><div class="tvmain tvend"><svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="giantname">${esc(w?w.name:'—')}</div><p>${w?w.n+' cartas en la línea':''}</p>
+      ${w ? tlRowHTML((v.players.find(p=>p.pid===w.pid)||{tl:[]}).tl) : ''}</div><div class="tvside">${tvBoardHTML(v)}${v.isHost ? `<button class="main wide" id="g-again">${ic('redo')}Otra partida con la misma sala</button>` : ''}</div></div>`;
+    return h;
+  }
+  let main = '';
+  if(ph === 'reveal'){
+    const s = cur.song, r = cur.res;
+    main += `<div class="tvreveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="giantyear" data-odo="${s.y}">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
+    const lines = [];
+    if(mode === 'turnos'){
+      lines.push([r.got.includes(tp.pid)?'ok':'bad', r.got.includes(tp.pid) ? `${tp.name} acertó y se queda con la carta` : cur.turnSlot == null ? `${tp.name} no alcanzó a ubicarla` : `${tp.name} se equivocó`]);
+      cur.chal.forEach(x => lines.push([r.ok[x.pid]?'ok':'bad', r.ok[x.pid] ? `${pName(v,x.pid)} desafió bien${r.got.includes(x.pid)?' y se roba la carta':''}` : `${pName(v,x.pid)} desafió y perdió su ficha`]));
+    } else v.players.filter(p=>p.plays).forEach(p => { const ok = r.ok[p.pid]; lines.push([ok?'ok':'bad', ok==null ? `${p.name} no la ubicó` : ok ? `${p.name} acertó` : `${p.name} se equivocó`]); });
+    if(cur.quiz){ const who = r.quizOk.map(pid=>pName(v,pid)); lines.push(['ok', who.length ? `Adivinaron el artista: ${who.join(', ')}` : 'Nadie adivinó el artista']); }
+    main += `<div class="res tvres">${lines.map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':'close')}<span>${esc(t)}</span></div>`).join('')}</div>`;
+    const show = mode === 'turnos' ? [r.got[0] ? v.players.find(p=>p.pid===r.got[0]) : tp] : v.players.filter(p=>p.plays);
+    show.filter(Boolean).forEach(p => {
+      const got = r.got.includes(p.pid), tags = {};
+      if(!got){ const prev = r.prevTl[p.pid] || p.tl; let i = 0; while(i < prev.length && prev[i].y <= s.y) i++;
+        const by = mode==='turnos' ? (p.pid===tp.pid ? cur.turnSlot : null) : r.by[p.pid];
+        if(by != null && by !== i) tags[by] = {txt:'La puso aquí', cls:'bad'}; tags[i] = {txt:'Iba aquí', cls:'good'};
+        main += `<div class="tvline"><h3>${avHTML(p.name, v.players.indexOf(p))}${esc(p.name)}</h3>${tlRowHTML(prev, {tags})}</div>`; }
+      else main += `<div class="tvline"><h3>${avHTML(p.name, v.players.indexOf(p))}${esc(p.name)}</h3>${tlRowHTML(p.tl, {newId:s.id})}</div>`;
+    });
+  } else if(mode === 'turnos' && tp){
+    const tags = {}; if(ph !== 'place' && cur.turnSlot != null) tags[cur.turnSlot] = {txt:esc(tp.name)+' la puso aquí', cls:'c'};
+    (cur.chal||[]).forEach(x => tags[x.slot] = {txt:ic('swords')+esc(pName(v,x.pid)), cls:'c'});
+    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">Suena una canción. ¿En qué año va?</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
+    main += `<div class="tvline big"><h3>${avHTML(tp.name, v.players.indexOf(tp))}Línea de ${esc(tp.name)}</h3>${tlRowHTML(tp.tl, {tags, gaps:true})}</div>`;
+  } else {
+    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">Cada uno ubica la canción en su propia línea</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
+    v.players.filter(p=>p.plays).forEach(p => { main += `<div class="tvline">${'<h3>'+avHTML(p.name, v.players.indexOf(p))+esc(p.name)+(cur.placed.includes(p.pid)?' <span class="okt">ya la ubicó</span>':'')+'</h3>'}${tlRowHTML(p.tl)}</div>`; });
+  }
+  h += `<div class="tvgrid"><div class="tvmain">${main}</div><div class="tvside">${tvBoardHTML(v)}${v.isHost ? hostBarHTML(v) : ''}</div></div>`;
+  return h;
 }
 
 function lobbyHTML(v){
