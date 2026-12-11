@@ -1,8 +1,8 @@
 /* Rebobina — juego musical de líneas de tiempo
-   Un teléfono crea la sala (anfitrión): lleva la partida y hace sonar la música.
+   Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -68,7 +68,7 @@ function songPool(set){
   pool.forEach(s => { const k = norm(firstArtist(s.a))+'|'+norm(stripTitle(s.t)); if(!seenK.has(k)){ seenK.add(k); out.push(s); } });
   return out;
 }
-/* historial: cada canción que sonó queda marcada con fecha, en todos los teléfonos de la sala */
+/* historial: cada canción que sonó queda marcada con fecha, en todos los equipos de la sala */
 let seen = LS.get('seen', {});
 function markSeen(ids, t){ ids.forEach(id => { seen[id] = t||Date.now(); }); LS.set('seen', seen); }
 function recentSeen(){ const lim = Date.now()-400*864e5, o={}; for(const k in seen) if(seen[k]>lim) o[k]=seen[k]; return o; }
@@ -730,9 +730,9 @@ function hostLobbyHTML(v){
   if(s.audio === 'spotify'){
     h += spOk ? `<div class="row"><label class="fld">Dónde suena<select id="g-dev"><option value="">El que esté activo en Spotify</option>${(H.devs||[]).map(d=>`<option value="${esc(d.id)}" ${s.dev===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}${s.dev && !(H.devs||[]).some(d=>d.id===s.dev) ? `<option value="${esc(s.dev)}" selected>${esc(s.devName||'Guardado')}</option>` : ''}</select></label><button class="ghost" id="g-devs" style="flex:0 0 auto;align-self:flex-end">${ic('redo')}Buscar</button></div>
       ${seg('startAt', [['inicio','Desde el inicio'],['coro','Desde la mitad']])}
-      <p class="mut small">Abre Spotify en este teléfono (o en el parlante) antes de empezar.</p>`
+      <p class="mut small">Abre Spotify en el equipo donde quieres que suene (celular, computador, Chromecast o parlante) antes de empezar.</p>`
       : `<p class="mut small">Para canciones completas, conecta tu cuenta Premium en Ajustes. Mientras, se usan clips.</p><button class="ghost" id="g-toset">${ic('gear')}Ir a Ajustes</button>`;
-  } else h += `<p class="mut small">Fragmentos de 30 segundos desde este teléfono. No necesitan cuenta.</p>`;
+  } else h += `<p class="mut small">Fragmentos de 30 segundos que suenan en este equipo. No necesitan cuenta.</p>`;
   h += `</div>`;
   const n = v.players.filter(p=>p.online && p.plays).length;
   h += `<div class="sticky"><button class="main" id="g-start">${ic('play')}Empezar${n ? ` con ${n} jugador${n===1?'':'es'}` : ''}</button></div>`;
@@ -796,8 +796,8 @@ function playHTML(v){
 function hostBarHTML(v){
   const a = v.audio || {}, ph = v.phase;
   if(ph === 'loading' && a.err){
-    const msg = a.err === 'gesture' ? 'El teléfono necesita un toque para dejar sonar la música.' :
-      a.err === 'nodev' ? 'Spotify no encuentra dónde sonar. Abre la app de Spotify en este teléfono o en el parlante y reintenta.' :
+    const msg = a.err === 'gesture' ? 'Este equipo necesita un toque para dejar sonar la música.' :
+      a.err === 'nodev' ? 'Spotify no encuentra dónde sonar. Abre Spotify en el equipo donde quieres que suene (celular, computador, Chromecast o parlante) y reintenta.' :
       a.err === 'premium' ? 'Spotify solo deja controlar la música con una cuenta Premium.' : 'No se pudo poner la canción ('+a.err+').';
     return `<div class="panel"><p>${esc(msg)}</p><div class="row"><button class="main" id="g-retry">${ic(a.err==='gesture'?'play':'redo')}${a.err==='gesture'?'Que suene':'Reintentar'}</button>${v.set.audio==='spotify'?`<button class="ghost" id="g-clips">Usar clips</button>`:''}</div></div>`;
   }
