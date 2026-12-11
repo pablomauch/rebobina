@@ -1,0 +1,371 @@
+# Banco de canciones de Rebobina
+# Formato: año|origen|artista|título
+# origen: c = Chile, l = latino/español, i = internacional
+# El año es el del lanzamiento ORIGINAL de la canción (no el del remaster ni el de la recopilación).
+
+# ---------- CHILE ----------
+1962|c|Los Ramblers|El rock del Mundial
+1966|c|Violeta Parra|Gracias a la vida
+1966|c|Violeta Parra|Volver a los 17
+1966|c|Violeta Parra|Run run se fue pa'l norte
+1969|c|Víctor Jara|Te recuerdo Amanda
+1969|c|Víctor Jara|Plegaria a un labrador
+1971|c|Víctor Jara|El derecho de vivir en paz
+1969|c|Los Ángeles Negros|Porque te quiero
+1970|c|Los Ángeles Negros|Y volveré
+1972|c|Los Jaivas|Todos juntos
+1981|c|Los Jaivas|Mira niñita
+1981|c|Los Jaivas|Sube a nacer conmigo hermano
+1984|c|Los Prisioneros|La voz de los '80
+1984|c|Los Prisioneros|Sexo
+1984|c|Los Prisioneros|Quieren dinero
+1984|c|Los Prisioneros|We Are Sudamerican Rockers
+1986|c|Los Prisioneros|El baile de los que sobran
+1986|c|Los Prisioneros|¿Por qué no se van?
+1986|c|Los Prisioneros|Muevan las industrias
+1987|c|Los Prisioneros|Corazones rojos
+1990|c|Los Prisioneros|Tren al sur
+1990|c|Los Prisioneros|Estrechez de corazón
+1988|c|Myriam Hernández|El hombre que yo amo
+1991|c|La Ley|Doble opuesto
+1995|c|La Ley|El duelo
+2000|c|La Ley|Aquí
+1995|c|Los Tres|La espada & la pared
+1995|c|Los Tres|Déjate caer
+1995|c|Joe Vasconcellos|Mágico
+1996|c|Lucybell|Viajar
+1997|c|Nicole|Esperando nada
+1999|c|Supernova|Maldito amor
+2004|c|Kudai|Sin despertar
+2004|c|Kudai|Ya nada queda
+2005|c|Los Bunkers|Llueve sobre la ciudad
+2005|c|Los Bunkers|Ven aquí
+2008|c|Los Bunkers|Bailando solo
+2007|c|Francisca Valenzuela|Peces
+2007|c|Francisca Valenzuela|Muérdete la lengua
+2010|c|Ana Tijoux|1977
+2011|c|Ana Tijoux|Shock
+2010|c|Gepe|Por la ventana
+2010|c|Javiera Mena|Hasta la verdad
+2015|c|Mon Laferte|Tu falta de querer
+2017|c|Mon Laferte & Juanes|Amárrame
+2018|c|Paloma Mami|Not Steady
+2019|c|Paloma Mami|Fingías
+2021|c|Polimá Westcoast|Ultra Solo
+2022|c|Cris MJ|Una noche en Medellín
+
+# ---------- LATINO / ESPAÑOL ----------
+1958|l|Ritchie Valens|La Bamba
+1966|l|Raphael|Yo soy aquel
+1970|l|José José|El triste
+1977|l|José José|Gavilán o paloma
+1971|l|Joan Manuel Serrat|Mediterráneo
+1972|l|Nino Bravo|Libre
+1972|l|Nino Bravo|Un beso y una flor
+1973|l|Sui Generis|Rasguña las piedras
+1978|l|Camilo Sesto|Vivir así es morir de amor
+1978|l|Rubén Blades & Willie Colón|Pedro Navaja
+1978|l|Héctor Lavoe|El cantante
+1980|l|Serú Girán|Canción de Alicia en el país
+1980|l|Julio Iglesias|Hey!
+1982|l|José Luis Perales|¿Y cómo es él?
+1982|l|Pimpinela|Olvídame y pega la vuelta
+1983|l|Charly García|Los dinosaurios
+1984|l|Charly García|Demoliendo hoteles
+1983|l|Los Abuelos de la Nada|Mil horas
+1984|l|Juan Gabriel|Querida
+1986|l|Juan Gabriel|Hasta que te conocí
+1984|l|Rocío Dúrcal|Amor eterno
+1984|l|Miguel Bosé|Amante bandido
+1984|l|Radio Futura|Escuela de calor
+1985|l|Virus|Luna de miel en la mano
+1985|l|Soda Stereo|Nada personal
+1985|l|Soda Stereo|Cuando pase el temblor
+1986|l|Soda Stereo|Persiana americana
+1988|l|Soda Stereo|En la ciudad de la furia
+1990|l|Soda Stereo|De música ligera
+1990|l|Soda Stereo|Té para tres
+1985|l|Hombres G|Devuélveme a mi chica
+1985|l|Hombres G|Venezia
+1985|l|Fito Páez|11 y 6
+1990|l|Fito Páez|Y dale alegría a mi corazón
+1993|l|Fito Páez|Mariposa Tecknicolor
+1986|l|Mecano|Hijo de la luna
+1986|l|Mecano|Me cuesta tanto olvidarte
+1986|l|Mecano|Cruz de navajas
+1988|l|Mecano|La fuerza del destino
+1986|l|Alaska y Dinarama|A quién le importa
+1986|l|Enanitos Verdes|La muralla verde
+1994|l|Enanitos Verdes|Lamento boliviano
+1987|l|Caifanes|La negra Tomasa
+1994|l|Caifanes|Afuera
+1987|l|Luis Miguel|Ahora te puedes marchar
+1988|l|Luis Miguel|La incondicional
+1992|l|Luis Miguel|No sé tú
+1993|l|Luis Miguel|Suave
+1989|l|Juan Luis Guerra|Ojalá que llueva café
+1990|l|Juan Luis Guerra|La bilirrubina
+1990|l|Juan Luis Guerra|Burbujas de amor
+1990|l|Maná|Rayando el sol
+1992|l|Maná|Oye mi amor
+1997|l|Maná|Clavado en un bar
+2006|l|Maná|Labios compartidos
+1992|l|Selena|Como la flor
+1994|l|Selena|Amor prohibido
+1993|l|Gloria Estefan|Mi tierra
+1993|l|Los Fabulosos Cadillacs|Matador
+1995|l|Los Fabulosos Cadillacs|Mal bicho
+1993|l|Los Rodríguez|Sin documentos
+1994|l|Ricardo Arjona|Historia de taxi
+1994|l|Café Tacvba|Las flores
+1996|l|Café Tacvba|Chilanga banda
+2003|l|Café Tacvba|Eres
+1995|l|Shakira|Estoy aquí
+1998|l|Shakira|Ciega, sordomuda
+2005|l|Shakira & Alejandro Sanz|La tortura
+1995|l|Ricky Martin|María
+1995|l|Enrique Iglesias|Experiencia religiosa
+2014|l|Enrique Iglesias|Bailando
+1995|l|Los Auténticos Decadentes|La guitarra
+1996|l|Jarabe de Palo|La flaca
+1997|l|Alejandro Sanz|Corazón partío
+1997|l|Andrés Calamaro|Flaca
+1997|l|Thalía|Amor a la mexicana
+1997|l|Buena Vista Social Club|Chan Chan
+1998|l|Celia Cruz|La vida es un carnaval
+1998|l|Chayanne|Salomé
+2002|l|Chayanne|Torero
+1999|l|Gustavo Cerati|Puente
+2006|l|Gustavo Cerati|Crimen
+2000|l|Paulina Rubio|Y yo sigo aquí
+2002|l|Las Ketchup|Aserejé
+2002|l|Juanes|A Dios le pido
+2004|l|Juanes|La camisa negra
+2002|l|Aventura|Obsesión
+2003|l|La Oreja de Van Gogh|Rosas
+2003|l|La Oreja de Van Gogh|Puedes contar conmigo
+2004|l|Daddy Yankee|Gasolina
+2004|l|RBD|Rebelde
+2005|l|Calle 13|Atrévete-te-te
+2011|l|Calle 13|Latinoamérica
+2006|l|Camila|Todo cambió
+2009|l|Wisin & Yandel|Abusadora
+2010|l|Don Omar & Lucenzo|Danza Kuduro
+2011|l|Jesse & Joy|¡Corre!
+2013|l|Romeo Santos|Propuesta indecente
+2015|l|J Balvin|Ginza
+2017|l|J Balvin & Willy William|Mi gente
+2016|l|Carlos Vives & Shakira|La bicicleta
+2017|l|Maluma|Felices los 4
+2017|l|Luis Fonsi & Daddy Yankee|Despacito
+2017|l|Ozuna|Se preparó
+2018|l|Nicky Jam & J Balvin|X
+2018|l|Rosalía|Malamente
+2019|l|Rosalía & J Balvin|Con altura
+2022|l|Rosalía|Despechá
+2018|l|Bad Bunny & Drake|Mía
+2019|l|Bad Bunny|Callaíta
+2020|l|Bad Bunny & Jhay Cortez|Dákiti
+2022|l|Bad Bunny|Tití me preguntó
+2022|l|Bad Bunny & Chencho Corleone|Me porto bonito
+2025|l|Bad Bunny|DtMF
+2019|l|Daddy Yankee & Snow|Con calma
+2019|l|Karol G & Nicki Minaj|Tusa
+2020|l|Karol G|Bichota
+2022|l|Karol G|Provenza
+2024|l|Karol G|Si antes te hubiera conocido
+2023|l|Karol G & Shakira|TQG
+2021|l|Tiago PZK & Lit Killah|Entre nosotros
+2022|l|Bizarrap & Quevedo|Quevedo: Bzrp Music Sessions, Vol. 52
+2023|l|Bizarrap & Shakira|Shakira: Bzrp Music Sessions, Vol. 53
+2023|l|Eslabon Armado & Peso Pluma|Ella baila sola
+
+# ---------- INTERNACIONAL ----------
+1954|i|Bill Haley & His Comets|Rock Around the Clock
+1956|i|Elvis Presley|Hound Dog
+1957|i|Elvis Presley|Jailhouse Rock
+1961|i|Elvis Presley|Can't Help Falling in Love
+1957|i|Paul Anka|Diana
+1958|i|Chuck Berry|Johnny B. Goode
+1961|i|Ben E. King|Stand by Me
+1961|i|Ray Charles|Hit the Road Jack
+1963|i|The Beatles|She Loves You
+1963|i|The Beatles|I Want to Hold Your Hand
+1963|i|The Beatles|Twist and Shout
+1965|i|The Beatles|Yesterday
+1968|i|The Beatles|Hey Jude
+1969|i|The Beatles|Here Comes the Sun
+1970|i|The Beatles|Let It Be
+1964|i|The Animals|The House of the Rising Sun
+1964|i|The Kinks|You Really Got Me
+1965|i|The Rolling Stones|(I Can't Get No) Satisfaction
+1966|i|The Rolling Stones|Paint It Black
+1965|i|Bob Dylan|Like a Rolling Stone
+1965|i|Simon & Garfunkel|The Sound of Silence
+1968|i|Simon & Garfunkel|Mrs. Robinson
+1970|i|Simon & Garfunkel|Bridge Over Troubled Water
+1966|i|The Beach Boys|Good Vibrations
+1967|i|Procol Harum|A Whiter Shade of Pale
+1967|i|The Doors|Light My Fire
+1967|i|Aretha Franklin|Respect
+1967|i|Louis Armstrong|What a Wonderful World
+1968|i|Steppenwolf|Born to Be Wild
+1969|i|Frank Sinatra|My Way
+1969|i|Neil Diamond|Sweet Caroline
+1969|i|Creedence Clearwater Revival|Bad Moon Rising
+1970|i|The Jackson 5|ABC
+1971|i|John Lennon|Imagine
+1971|i|Led Zeppelin|Stairway to Heaven
+1971|i|Marvin Gaye|What's Going On
+1971|i|Don McLean|American Pie
+1972|i|Deep Purple|Smoke on the Water
+1972|i|Elton John|Crocodile Rock
+1973|i|Pink Floyd|Money
+1979|i|Pink Floyd|Another Brick in the Wall, Pt. 2
+1974|i|ABBA|Waterloo
+1975|i|ABBA|Mamma Mia
+1976|i|ABBA|Dancing Queen
+1980|i|ABBA|Super Trouper
+1975|i|Queen|Bohemian Rhapsody
+1978|i|Queen|Don't Stop Me Now
+1980|i|Queen|Another One Bites the Dust
+1981|i|Queen & David Bowie|Under Pressure
+1976|i|Eagles|Hotel California
+1977|i|Bee Gees|Stayin' Alive
+1977|i|Fleetwood Mac|Dreams
+1978|i|Gloria Gaynor|I Will Survive
+1978|i|Village People|Y.M.C.A.
+1978|i|Boney M.|Rivers of Babylon
+1978|i|Earth, Wind & Fire|September
+1978|i|Chic|Le Freak
+1980|i|Lipps Inc.|Funkytown
+1980|i|AC/DC|Back in Black
+1980|i|Blondie|Call Me
+1981|i|Journey|Don't Stop Believin'
+1982|i|Survivor|Eye of the Tiger
+1982|i|Toto|Africa
+1982|i|The Clash|Should I Stay or Should I Go
+1982|i|Michael Jackson|Billie Jean
+1983|i|Eurythmics|Sweet Dreams (Are Made of This)
+1983|i|The Police|Every Breath You Take
+1983|i|Cyndi Lauper|Girls Just Want to Have Fun
+1983|i|Bonnie Tyler|Total Eclipse of the Heart
+1984|i|Wham!|Last Christmas
+1984|i|Wham!|Wake Me Up Before You Go-Go
+1984|i|George Michael|Careless Whisper
+1984|i|Prince|Purple Rain
+1984|i|Madonna|Like a Virgin
+1984|i|Bruce Springsteen|Born in the U.S.A.
+1984|i|Bruce Springsteen|Dancing in the Dark
+1984|i|Kenny Loggins|Footloose
+1985|i|Dire Straits|Money for Nothing
+1985|i|Tears for Fears|Everybody Wants to Rule the World
+1985|i|Simple Minds|Don't You (Forget About Me)
+1985|i|Kate Bush|Running Up That Hill
+1986|i|Bon Jovi|Livin' on a Prayer
+1986|i|Europe|The Final Countdown
+1987|i|Rick Astley|Never Gonna Give You Up
+1987|i|U2|With or Without You
+1987|i|Guns N' Roses|Sweet Child o' Mine
+1987|i|George Michael|Faith
+1988|i|Bobby McFerrin|Don't Worry, Be Happy
+1988|i|Tracy Chapman|Fast Car
+1989|i|Madonna|Like a Prayer
+1989|i|Technotronic|Pump Up the Jam
+1990|i|Madonna|Vogue
+1990|i|MC Hammer|U Can't Touch This
+1990|i|Vanilla Ice|Ice Ice Baby
+1990|i|Sinéad O'Connor|Nothing Compares 2 U
+1991|i|Nirvana|Smells Like Teen Spirit
+1991|i|R.E.M.|Losing My Religion
+1992|i|Whitney Houston|I Will Always Love You
+1992|i|Snap!|Rhythm Is a Dancer
+1993|i|Haddaway|What Is Love
+1993|i|Culture Beat|Mr. Vain
+1993|i|The Cranberries|Linger
+1994|i|The Cranberries|Zombie
+1993|i|Corona|The Rhythm of the Night
+1994|i|Mariah Carey|All I Want for Christmas Is You
+1995|i|Oasis|Wonderwall
+1995|i|Coolio|Gangsta's Paradise
+1995|i|Alanis Morissette|You Oughta Know
+1996|i|Spice Girls|Wannabe
+1996|i|Fugees|Killing Me Softly
+1997|i|Aqua|Barbie Girl
+1997|i|Hanson|MMMBop
+1997|i|Celine Dion|My Heart Will Go On
+1997|i|The Verve|Bitter Sweet Symphony
+1997|i|Natalie Imbruglia|Torn
+1998|i|Britney Spears|...Baby One More Time
+1998|i|Cher|Believe
+1999|i|Ricky Martin|Livin' la Vida Loca
+1999|i|Santana & Rob Thomas|Smooth
+1999|i|Lou Bega|Mambo No. 5
+1999|i|TLC|No Scrubs
+2000|i|Eminem|The Real Slim Shady
+2000|i|Modjo|Lady (Hear Me Tonight)
+2000|i|Coldplay|Yellow
+2000|i|Daft Punk|One More Time
+2000|i|Shaggy|It Wasn't Me
+2000|i|*NSYNC|Bye Bye Bye
+2000|i|Britney Spears|Oops!... I Did It Again
+2000|i|Linkin Park|In the End
+2001|i|Kylie Minogue|Can't Get You Out of My Head
+2002|i|Avril Lavigne|Complicated
+2002|i|Eminem|Lose Yourself
+2002|i|Coldplay|Clocks
+2003|i|Beyoncé|Crazy in Love
+2003|i|OutKast|Hey Ya!
+2003|i|The White Stripes|Seven Nation Army
+2003|i|The Black Eyed Peas|Where Is the Love?
+2003|i|The Killers|Mr. Brightside
+2004|i|Usher|Yeah!
+2004|i|Franz Ferdinand|Take Me Out
+2005|i|Gorillaz|Feel Good Inc.
+2005|i|James Blunt|You're Beautiful
+2005|i|Madonna|Hung Up
+2006|i|Gnarls Barkley|Crazy
+2006|i|Shakira|Hips Don't Lie
+2006|i|Nelly Furtado|Promiscuous
+2006|i|Amy Winehouse|Rehab
+2007|i|Rihanna|Umbrella
+2007|i|Timbaland & OneRepublic|Apologize
+2008|i|Katy Perry|I Kissed a Girl
+2008|i|Kings of Leon|Sex on Fire
+2008|i|Lady Gaga|Poker Face
+2008|i|Coldplay|Viva la Vida
+2009|i|The Black Eyed Peas|I Gotta Feeling
+2009|i|Lady Gaga|Bad Romance
+2010|i|Bruno Mars|Just the Way You Are
+2010|i|Shakira|Waka Waka (This Time for Africa)
+2010|i|Adele|Rolling in the Deep
+2011|i|Adele|Someone Like You
+2011|i|LMFAO|Party Rock Anthem
+2011|i|Gotye|Somebody That I Used to Know
+2012|i|PSY|Gangnam Style
+2013|i|Daft Punk|Get Lucky
+2013|i|Pharrell Williams|Happy
+2013|i|Avicii|Wake Me Up
+2014|i|Mark Ronson & Bruno Mars|Uptown Funk
+2014|i|Taylor Swift|Shake It Off
+2015|i|Adele|Hello
+2015|i|The Weeknd|Can't Feel My Face
+2016|i|Drake|One Dance
+2016|i|The Chainsmokers & Halsey|Closer
+2017|i|Ed Sheeran|Shape of You
+2017|i|Dua Lipa|New Rules
+2018|i|Lady Gaga & Bradley Cooper|Shallow
+2019|i|Billie Eilish|bad guy
+2019|i|The Weeknd|Blinding Lights
+2020|i|Dua Lipa|Levitating
+2020|i|Glass Animals|Heat Waves
+2021|i|Olivia Rodrigo|drivers license
+2022|i|Harry Styles|As It Was
+2023|i|Miley Cyrus|Flowers
+2024|i|Sabrina Carpenter|Espresso
+2024|i|Billie Eilish|Birds of a Feather
+2024|i|Chappell Roan|Good Luck, Babe!
+2024|i|Lady Gaga & Bruno Mars|Die with a Smile
+2024|i|ROSÉ & Bruno Mars|APT.
+2025|i|Alex Warren|Ordinary
+2025|i|Lady Gaga|Abracadabra

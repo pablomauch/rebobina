@@ -1,0 +1,31 @@
+# Rebobina · v1.0.0
+
+Juego musical para jugar en grupo: suena una canción y cada jugador la ubica, según su año, en su propia línea de tiempo. Gana quien junte primero las cartas de la meta.
+
+- **Un anfitrión, todos conectados:** un teléfono crea la sala (código de 4 letras o QR) y hace sonar la música. Los demás entran desde su celular con el enlace, sin instalar nada. Un TV o notebook puede entrar como pantalla grande.
+- **Modos:** por turnos con desafíos (gastando fichas) o todos a la vez. Meta, tiempo y fichas configurables.
+- **¿Quién canta?:** mientras suena, todos adivinan el artista entre 4 opciones; acertar da una ficha.
+- **Música:** Spotify Premium (canciones completas, en la app de Spotify o un parlante) o clips de 30 s sin cuenta (iTunes, con Deezer de respaldo).
+- **Mazos:** banco propio de 361 canciones con año original (49 chilenas, 124 latinas, 188 internacionales) + playlists de Spotify importadas + mazos escritos a mano. Al importar, el año se corrige con MusicBrainz (Spotify suele mostrar el año del remaster).
+- **Sin repetir:** cada teléfono guarda qué canciones ya sonaron y lo comparte con la sala.
+
+## Instalar
+Enlace: https://pablomauch.github.io/rebobina/
+- iPhone: abrir en Safari → Compartir → «Agregar a pantalla de inicio».
+- Android: abrir en Chrome → menú ⋮ → «Instalar app».
+
+## Conectar Spotify (solo el anfitrión)
+1. En developer.spotify.com crear una app (Web API).
+2. Redirect URI: `https://pablomauch.github.io/rebobina/`
+3. User Management: agregar el correo de cada cuenta anfitriona (máximo 5, regla de Spotify para apps en modo desarrollo).
+4. Pegar el Client ID en Ajustes → Conectar Spotify.
+
+Spotify solo entrega el contenido de playlists propias o colaborativas: para usar una ajena, copiarla primero a una playlist tuya.
+
+## Contenido
+- `tools/canciones.txt`: banco (`año|origen|artista|título`, origen c/l/i).
+- `python3 tools/generar.py`: valida y genera `songs.js`.
+- Al publicar una versión nueva, subir `VERSION` en `app.js` y `CACHE` en `sw.js`.
+
+## Publicar en GitHub Pages
+Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`.
