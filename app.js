@@ -2,7 +2,7 @@
    Un teléfono crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -33,7 +33,10 @@ const IC = {
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]||''}</svg>`;
 const decCol = y => `var(--d${y<1960?50:y<1970?60:y<1980?70:y<1990?80:y<2000?90:y<2010?'00':y<2020?10:20})`;
-function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on', s.id==='s-'+id)); window.scrollTo(0,0); }
+function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on', s.id==='s-'+id)); $('#app').classList.toggle('wide', id==='landing'); window.scrollTo(0,0); if(id==='home') dealHome(); }
+const AVC = ['var(--sun)','var(--pink)','var(--mint)','var(--sky)','var(--orange)','var(--lilac)','#a6e34a','#ff9ecb'];
+const avHTML = (name, i) => `<span class="av" style="--avc:${AVC[i % AVC.length]}">${esc((name||'?').trim().charAt(0).toUpperCase())}</span>`;
+const IS_STANDALONE = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 
 /* ====================== sonidos ====================== */
 const SFX = {
@@ -530,8 +533,34 @@ function leaveC(){ if(!C) return; const n = C.net; C = null; try{ n && n.destroy
 function send(m){ if(H) hAct(HOST, m); else if(C && C.conn) C.conn.send(m); }
 
 /* ====================== RENDER DEL JUEGO ====================== */
-const UI = {k:-1, sel:null};
-function cardHTML(s, cls){ return `<div class="card ${cls||''}" style="--dc:${decCol(s.y)}"><span class="st"></span><span class="yr">${s.y}</span><span class="tx"><span class="tt">${esc(s.t)}</span><span class="ar">${esc(s.a)}</span></span></div>`; }
+const UI = {k:-1, sel:null, fxK:-1, revK:-1};
+function afterFx(v){
+  const cur = v.cur, me = v.me || {};
+  // aviso de turno cuando arranca cada canción
+  if(v.phase === 'place' && cur && UI.fxK !== v.k){
+    UI.fxK = v.k;
+    if(v.set.mode === 'turnos'){ const tp = v.players.find(p=>p.pid===cur.turn), mine = tp && isMe(v, tp.pid);
+      turnFx(mine ? 'Te toca' : 'Turno de', mine ? '¡Tu turno!' : tp ? tp.name : '', mine ? 'var(--sun)' : AVC[Math.max(0, v.players.indexOf(tp)) % AVC.length]);
+      if(mine) vibrate([30,60,30]); }
+    else turnFx('Suena la canción', '¡Todos a la vez!', 'var(--mint)');
+  }
+  // año que corre como odómetro en el revelado
+  if(v.phase === 'reveal' && UI.revK !== v.k){
+    UI.revK = v.k; const el = document.querySelector('[data-odo]');
+    if(el && !matchMedia('(prefers-reduced-motion: reduce)').matches){ const y = +el.dataset.odo, y0 = Math.max(1950, y - 40), t0 = performance.now(), D = 900;
+      (function step(t){ const p = Math.min(1, (t - t0)/D), e = 1 - Math.pow(1-p, 3); el.textContent = Math.round(y0 + (y - y0)*e); if(p < 1) requestAnimationFrame(step); })(t0); }
+    if(me.plays && cur.res.got.includes(me.pid)) confetti(60);
+  }
+}
+let turnT;
+function turnFx(t1, t2, col){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const o = $('#turnfx'); o.classList.remove('on'); void o.offsetWidth;
+  o.style.setProperty('--c', col); o.querySelector('.t1').textContent = t1; o.querySelector('.t2').textContent = t2;
+  o.querySelectorAll('*').forEach(e => { e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; });
+  o.classList.add('on'); clearTimeout(turnT); turnT = setTimeout(()=>o.classList.remove('on'), 1850);
+}
+function cardHTML(s, cls, st){ return `<div class="card ${cls||''}" style="--dc:${decCol(s.y)};${st||''}"><span class="st"></span><span class="yr">${s.y}</span><span class="tx"><span class="tt">${esc(s.t)}</span><span class="ar">${esc(s.a)}</span></span></div>`; }
 const MYSTERY = `<div class="card mystery"><span class="st"></span><span class="yr">?</span><span class="tx"><span class="tt">La canción que suena</span><span class="ar">Ubícala aquí</span></span></div>`;
 /* opts: pick (slots elegibles), sel, tags {slot: {txt, cls}}, hide (slots que no se pueden elegir), newId */
 function tlHTML(tl, o){
@@ -579,11 +608,12 @@ function render(v){
   bindGame(v);
   startCd(v);
   if(v.phase === 'end' && v.rank && v.rank[0] && isMe(v, v.rank[0].pid)) confetti();
+  afterFx(v);
 }
 
 function lobbyHTML(v){
   let h = `<div class="panel lobby"><div class="row" style="align-items:center"><div><p class="mut small">Código de la sala</p><div class="bigcode">${esc(v.code)}</div>${v.isHost ? `<button class="ghost" id="g-share" style="margin-top:10px">${ic('share')}Invitar</button>` : ''}</div>${v.isHost ? `<div class="qr" id="qr"></div>` : ''}</div></div>`;
-  h += `<div class="panel"><h3>Jugadores</h3><div class="plist">${v.players.map(p => `<div class="pl ${p.online?'':'off'}"><span class="d"></span><span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span>${p.host ? `<span class="h">${p.plays ? 'Anfitrión' : 'Pone la música'}</span>` : ''}</div>`).join('')}</div></div>`;
+  h += `<div class="panel"><h3>Jugadores</h3><div class="plist">${v.players.map(p => `<div class="pl ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span>${p.host ? `<span class="h">${p.plays ? 'Anfitrión' : 'Pone la música'}</span>` : ''}</div>`).join('')}</div></div>`;
   if(v.isHost) h += hostLobbyHTML(v);
   else h += `<div class="panel"><p>${v.set.mode === 'turnos' ? 'Por turnos, con desafíos' : 'Todos a la vez'}. Gana quien junte ${v.set.goal} cartas.</p><p class="mut small">Esperando que el anfitrión empiece la partida.</p></div>`;
   return h;
@@ -629,9 +659,9 @@ function playHTML(v){
     else { const done = cur.placed.length, tot = v.players.filter(p=>p.plays && p.online).length; title = cur.mine !== undefined ? 'Listo' : 'Ubica la canción'; sub = `${done} de ${tot} ya la ubicaron`; }
   }
   else if(ph === 'challenge'){ title = isMe(v, tp.pid) ? 'Los demás pueden desafiarte' : '¿Desafías a '+tp.name+'?'; sub = cur.turnSlot == null ? tp.name+' no alcanzó a ubicarla' : 'Si crees que se equivocó, elige otro lugar en su línea'; }
-  else if(ph === 'reveal'){ title = cur.song.t; sub = cur.song.a; }
-  const playingNow = ph !== 'reveal';
-  let h = `<div class="status"><div class="who"><h3>${esc(title)}</h3><p>${esc(sub)}</p></div>${['place','challenge'].includes(ph) ? cdHTML() : `<div class="eq ${ph==='loading'?'':'off'}"><i></i><i></i><i></i><i></i></div>`}</div>`;
+  else if(ph === 'reveal'){ title = 'Era de '+cur.song.y; sub = 'Así quedó la ronda'; }
+  const mineNow = (ph === 'place' && myTurn && cur.mine === undefined) || (ph === 'challenge' && tp && !isMe(v,tp.pid) && me.plays && me.tokens > 0 && !cur.passed && !cur.chal.some(x=>isMe(v,x.pid)));
+  let h = `<div class="status ${mineNow?'mine':''}">${ph==='reveal' ? '' : `<div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div>`}<div class="who"><h3>${esc(title)}</h3><p>${esc(sub)}</p></div>${['place','challenge'].includes(ph) ? cdHTML() : ph==='loading' ? '<div class="eq"><i></i><i></i><i></i><i></i></div>' : ''}</div>`;
 
   if(v.isHost && ph !== 'reveal') h += hostBarHTML(v);
 
@@ -687,7 +717,10 @@ function hostBarHTML(v){
 }
 function revealHTML(v){
   const cur = v.cur, s = cur.song, r = cur.res, mode = v.set.mode;
-  let h = `<div class="reveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="y">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
+  const me = v.me || {}; let verdict = '';
+  if(me.plays){ const tried = r.ok[me.pid] !== undefined, got = r.got.includes(me.pid);
+    verdict = got ? `<div class="verdict ok">${r.stolen ? '¡Robada!' : '¡Bien ahí!'}</div>` : tried ? `<div class="verdict bad">¡Nooo!</div>` : ''; }
+  let h = verdict + `<div class="reveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="y" data-odo="${s.y}">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
   const lines = [];
   if(mode === 'turnos'){
     const tp = v.players.find(p=>p.pid===cur.turn);
@@ -719,12 +752,12 @@ function revealHTML(v){
 }
 function boardHTML(v){
   const goal = v.set.goal, turn = v.cur && v.cur.turn;
-  return `<div class="sec"><h3>Marcador</h3><div class="board">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="bp ${p.pid===turn?'turn':''} ${p.online?'':'off'}"><div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span>${tokShort(p.tokens)}<span class="c" style="flex:0 0 auto">${p.tl.length}/${goal}</span></div><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div></div>`).join('')}</div></div>`;
+  return `<div class="sec"><h3>Marcador</h3><div class="board">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="bp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span>${tokShort(p.tokens)}<span class="c" style="flex:0 0 auto">${p.tl.length}/${goal}</span></div><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div></div>`).join('')}</div></div>`;
 }
 function endHTML(v){
   const r = v.rank || [], w = r[0];
-  let h = `<div class="panel podium"><p class="mut">Gana</p><div class="w">${esc(w ? w.name : '—')}</div><p class="mut">${w ? `${w.n} cartas en la línea` : ''}</p></div>`;
-  h += `<div class="board">${r.map((p,i)=>`<div class="bp"><span class="c" style="width:28px">${i+1}</span><span class="n">${esc(p.name)}</span>${tokShort(p.tokens)}<span class="c">${p.n}</span></div>`).join('')}</div>`;
+  let h = `<div class="panel podium"><svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="w">${esc(w ? w.name : '—')}</div><p class="mut">${w ? `${w.n} cartas en la línea` : ''}</p></div>`;
+  h += `<div class="board">${r.map((p,i)=>`<div class="bp"><span class="c" style="width:24px">${i+1}</span>${avHTML(p.name, v.players.findIndex(x=>x.pid===p.pid))}<span class="n">${esc(p.name)}</span>${tokShort(p.tokens)}<span class="c">${p.n}</span></div>`).join('')}</div>`;
   const mine = v.players.find(p=>isMe(v,p.pid));
   if(mine && mine.tl.length) h += `<div class="sec"><h3>Tu línea de tiempo</h3>${tlHTML(mine.tl)}</div>`;
   if(v.isHost) h += `<div class="sticky"><button class="main" id="g-again">${ic('redo')}Otra partida con la misma sala</button></div>`;
@@ -768,12 +801,12 @@ async function loadDevices(){
   catch(e){ toast(e.message, 4000); H.devs = []; }
   push();
 }
-function confetti(){
+function confetti(n){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.confetti')) return;
   const c = document.createElement('canvas'); c.className = 'confetti'; document.body.appendChild(c);
   const W = c.width = innerWidth, Hh = c.height = innerHeight, x = c.getContext('2d');
-  const cols = ['#e8b04a','#e2683c','#d64f8e','#4a7fd1','#36a89a','#8bc34a','#f3e6cc'];
-  const ps = Array.from({length:120}, () => ({x:Math.random()*W, y:-20-Math.random()*Hh*.5, vx:(Math.random()-.5)*3, vy:2+Math.random()*3, r:Math.random()*6.3, w:6+Math.random()*6, c:cols[Math.random()*cols.length|0]}));
+  const cols = ['#ffd23f','#ff3d7f','#3ee6b5','#5ab4ff','#ff7a2f','#b18cff','#fff4e0'];
+  const ps = Array.from({length:n||140}, () => ({x:Math.random()*W, y:-20-Math.random()*Hh*.5, vx:(Math.random()-.5)*3, vy:2+Math.random()*3, r:Math.random()*6.3, w:6+Math.random()*6, c:cols[Math.random()*cols.length|0]}));
   let f = 0; (function step(){ x.clearRect(0,0,W,Hh); ps.forEach(p=>{ p.x+=p.vx; p.y+=p.vy; p.r+=.1; x.save(); x.translate(p.x,p.y); x.rotate(p.r); x.fillStyle=p.c; x.fillRect(-p.w/2,-3,p.w,6); x.restore(); });
     if(++f < 200) requestAnimationFrame(step); else c.remove(); })();
 }
@@ -898,6 +931,12 @@ function openSettings(){
   $('#b-settings').innerHTML = ic('gear')+'Ajustes';
   $('#b-help').innerHTML = ic('help')+'Ayuda';
   $('#ver').textContent = 'Versión '+VERSION+'. '+BANK.length+' canciones';
+  $('#l-ver').textContent = 'Versión '+VERSION;
+  $('#l-count').textContent = `${BANK.length} canciones chilenas, latinas e internacionales, y tus propias playlists de Spotify.`;
+  $('#l-play').innerHTML = ic('play')+'Jugar ahora'; $('#l-play2').innerHTML = ic('play')+'Entrar a la app';
+  $('#l-play').onclick = $('#l-play2').onclick = () => { SFX.init(); SFX.coin(); show('home'); };
+  $('#l-how').onclick = () => $('#l-steps').scrollIntoView({behavior:'smooth'});
+  buildLanding();
   document.querySelectorAll('[data-back]').forEach(b => { b.innerHTML = ic('back'); b.onclick = () => show('home'); });
   $('#dk-back').innerHTML = ic('back'); $('#dk-back').onclick = () => { renderDecks(); show('decks'); };
   const nm = LS.get('name',''); $('#c-name').value = nm; $('#j-name').value = nm;
@@ -911,6 +950,28 @@ function openSettings(){
   $('#j-go').onclick = () => clientJoin($('#j-code').value, ($('#j-name').value||'').trim() || 'Jugador', $('#j-tv').classList.contains('on'));
   const q = new URLSearchParams(location.search);
   if(q.get('sala')){ $('#j-code').value = q.get('sala').toUpperCase().slice(0,4); show('join'); }
+  else if(q.get('code') || q.get('error')) show('home');
+  else if(IS_STANDALONE || q.get('app')){ const sp = $('#splash'); sp.classList.add('on'); show('home');
+    setTimeout(()=>{ sp.classList.add('out'); setTimeout(()=>sp.classList.remove('on','out'), 460); }, 1300); }
+  else show('landing');
   SP.handleRedirect().then(was => { if(was) openSettings(); });
   if('serviceWorker' in navigator && !TEST_BC && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
+
+/* ====================== landing ====================== */
+function buildLanding(){
+  const w = $('#l-word'); w.innerHTML = [...'Rebobina'].map((c,i)=>`<span class="ch" style="animation-delay:${.35+i*.07}s">${c}</span>`).join('');
+  const pick = shuffle(BANK).slice(0, 24).map((s,i) => cardHTML(s, '', `--r:${(i%2?1:-1)*(1+Math.random()*2).toFixed(1)}deg`));
+  const half = n => pick.slice(n, n+12).join('');
+  $('#mq1').innerHTML = half(0) + half(0); $('#mq2').innerHTML = half(12) + half(12);
+  const hero = document.querySelector('.hero');
+  [1958,1969,1977,1985,1991,2004,2013,2024].forEach((y,i) => { const f = document.createElement('span'); f.className = 'floaty'; f.textContent = y;
+    f.style.cssText = `left:${6+((i*37)%86)}%;top:${10+((i*53)%70)}%;--r:${(i%2?1:-1)*8}deg;animation-delay:${i*.9}s;color:${['#ffd23f','#ff3d7f','#3ee6b5','#5ab4ff'][i%4]}`; hero.appendChild(f); });
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if(e.isIntersecting){ e.target.classList.add('seen'); io.unobserve(e.target); } }), {threshold:.05}) : null;
+  document.querySelectorAll('.reveal-on-scroll').forEach(e => io ? io.observe(e) : e.classList.add('seen'));
+}
+function dealHome(){
+  const el = $('#mini-tl'); if(!el) return;
+  const a = shuffle(BANK.filter(s=>s.y < 1990)).slice(0,1)[0], b = shuffle(BANK.filter(s=>s.y > 2000)).slice(0,1)[0];
+  el.innerHTML = cardHTML(a, '', '--r:-1.6deg;--d:.1s') + MYSTERY.replace('Ubícala aquí','¿Antes o después?').replace('class="card mystery"', 'class="card mystery" style="--r:1.2deg;--d:.25s"') + cardHTML(b, '', '--r:-.8deg;--d:.4s');
+}
