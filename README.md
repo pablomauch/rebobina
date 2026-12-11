@@ -1,4 +1,4 @@
-# Rebobina · v1.1.0
+# Rebobina · v1.1.1
 
 Juego musical para jugar en grupo: suena una canción y cada jugador la ubica, según su año, en su propia línea de tiempo. Gana quien junte primero las cartas de la meta.
 

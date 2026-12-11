@@ -2,7 +2,7 @@
    Un teléfono crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -221,6 +221,8 @@ AU.el.addEventListener('ended', ()=>{ AU.playing=false; if(H) render(viewFor(HOS
 const TEST_BC = /[?&]bc=1/.test(location.search);
 const PREFIX = 'rebobina-pm-';
 const PEER_OPTS = {debug:0, config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}]}};
+const SIM_BP = /[?&]ser=bp/.test(location.search);
+const simBP = o => JSON.parse(JSON.stringify(o, (k,v) => v === undefined ? null : v));
 function mkConn(send){ const w = {send, _d:null, _c:null, onData(f){ w._d=f; }, onClose(f){ w._c=f; }, close(){}}; return w; }
 function wrapPeer(c){
   const w = mkConn(o => { try{ if(c.open) c.send(o); }catch(e){} });
@@ -231,7 +233,7 @@ function hostListen(code, h){
   if(TEST_BC){
     const ch = new BroadcastChannel('rb-'+code), conns = {};
     ch.onmessage = e => { const m = e.data; if(m.to !== 'host') return;
-      if(m.k==='hi'){ const w = mkConn(o=>ch.postMessage({to:m.from,k:'d',d:o})); conns[m.from]=w; ch.postMessage({to:m.from,k:'ok'}); h.join(w); }
+      if(m.k==='hi'){ const w = mkConn(o=>ch.postMessage({to:m.from,k:'d',d:SIM_BP?simBP(o):o})); conns[m.from]=w; ch.postMessage({to:m.from,k:'ok'}); h.join(w); }
       else if(m.k==='d'){ const w = conns[m.from]; w && w._d && w._d(m.d); }
       else if(m.k==='bye'){ const w = conns[m.from]; w && w._c && w._c(); } };
     setTimeout(()=>h.ready(), 20); return {destroy(){ ch.close(); }};
@@ -246,14 +248,14 @@ function hostListen(code, h){
 function clientConnect(code, h){
   if(TEST_BC){
     const id = 'c'+Math.random().toString(36).slice(2,9), ch = new BroadcastChannel('rb-'+code);
-    const w = mkConn(o=>ch.postMessage({to:'host',from:id,k:'d',d:o}));
+    const w = mkConn(o=>ch.postMessage({to:'host',from:id,k:'d',d:SIM_BP?simBP(o):o}));
     ch.onmessage = e => { const m = e.data; if(m.to !== id) return; if(m.k==='ok') h.open(w); else if(m.k==='d') w._d && w._d(m.d); };
     ch.postMessage({to:'host',from:id,k:'hi'});
     return {destroy(){ ch.postMessage({to:'host',from:id,k:'bye'}); ch.close(); }};
   }
   if(!window.Peer){ setTimeout(()=>h.error({type:'nolib'}), 10); return {destroy(){}}; }
   const peer = new Peer(PEER_OPTS); let opened = false;
-  peer.on('open', ()=>{ const c = peer.connect(PREFIX+code.toLowerCase(), {reliable:true}); const w = wrapPeer(c);
+  peer.on('open', ()=>{ const c = peer.connect(PREFIX+code.toLowerCase(), {reliable:true, serialization:'json'}); const w = wrapPeer(c);
     c.on('open', ()=>{ opened = true; h.open(w); }); c.on('close', ()=>{ if(opened) h.lost && h.lost(); });
     setTimeout(()=>{ if(!opened) h.error({type:'timeout'}); }, 15000); });
   peer.on('error', e => { if(!opened) h.error(e); });
@@ -482,7 +484,7 @@ function viewFor(pid){
     players:H.players.filter(x => !x.tv && (plays(x) || ph === 'lobby')).map(x => ({pid:x.pid, name:x.name, online:x.online, tokens:x.tokens, plays:plays(x), host:x.pid===HOST, tl:x.tl.map(pubCard)}))};
   if(c && ['loading','place','challenge','reveal'].includes(ph)){
     const cv = v.cur = {turn:c.turn, left:c.deadline ? c.deadline - Date.now() : null, total:ph==='challenge' ? 15000 : H.set.secs*1000,
-      placed:Object.keys(c.by), mine:c.by[pid], quiz:H.set.quiz ? {opts:c.quizOpts, my:c.quiz[pid]} : null,
+      placed:Object.keys(c.by).filter(k=>c.by[k]!=null), mine:c.by[pid] ?? null, quiz:H.set.quiz ? {opts:c.quizOpts, my:c.quiz[pid] ?? null} : null,
       chal:c.chal.map(x=>({pid:x.pid, slot:x.slot})), passed:!!c.passed[pid]};
     if(H.set.mode === 'turnos' && ph !== 'place') cv.turnSlot = c.by[c.turn];
     if(ph === 'reveal'){ cv.song = Object.assign(pubCard(c.song), {art:c.art}); cv.res = {ok:c.res.ok, got:c.res.got, quizOk:c.res.quizOk, stolen:!!c.res.stolen, correct:c.res.correct, prevTl:Object.fromEntries(Object.entries(c.res.prevTl).map(([k,t])=>[k,t.map(pubCard)])), by:c.by}; cv.answer = c.song.a; cv.winners = c.winners; }
@@ -580,7 +582,7 @@ let cdTimer = null, cdLast = -1;
 function startCd(v){
   clearInterval(cdTimer); cdLast = -1;
   if(!v || !v.cur || v.cur.left == null || !['place','challenge'].includes(v.phase)) return;
-  const end = (H ? Date.now() : (C.recvAt||Date.now())) + v.cur.left, total = v.cur.total;
+  const end = H ? (H.cur && H.cur.deadline || Date.now()) : (C.recvAt||Date.now()) + v.cur.left, total = v.cur.total;
   const tick = () => { const el = $('#cdn'); if(!el){ clearInterval(cdTimer); return; }
     const ms = Math.max(0, end - Date.now()), s = Math.ceil(ms/1000);
     el.textContent = s; $('#cdfg').setAttribute('stroke-dashoffset', 144.5*(1 - ms/total)); $('#cd').classList.toggle('low', s <= 5);
@@ -656,11 +658,11 @@ function playHTML(v){
   if(ph === 'loading'){ title = 'Buscando la canción…'; sub = mode==='turnos' && tp ? 'Turno de '+tp.name : 'Todos a la vez'; }
   else if(ph === 'place'){
     if(mode === 'turnos'){ title = myTurn ? 'Tu turno' : 'Turno de '+tp.name; sub = myTurn ? 'Ubica la canción en tu línea' : tp.name+' está ubicando la canción'; }
-    else { const done = cur.placed.length, tot = v.players.filter(p=>p.plays && p.online).length; title = cur.mine !== undefined ? 'Listo' : 'Ubica la canción'; sub = `${done} de ${tot} ya la ubicaron`; }
+    else { const done = cur.placed.length, tot = v.players.filter(p=>p.plays && p.online).length; title = cur.mine != null ? 'Listo' : 'Ubica la canción'; sub = `${done} de ${tot} ya la ubicaron`; }
   }
   else if(ph === 'challenge'){ title = isMe(v, tp.pid) ? 'Los demás pueden desafiarte' : '¿Desafías a '+tp.name+'?'; sub = cur.turnSlot == null ? tp.name+' no alcanzó a ubicarla' : 'Si crees que se equivocó, elige otro lugar en su línea'; }
   else if(ph === 'reveal'){ title = 'Era de '+cur.song.y; sub = 'Así quedó la ronda'; }
-  const mineNow = (ph === 'place' && myTurn && cur.mine === undefined) || (ph === 'challenge' && tp && !isMe(v,tp.pid) && me.plays && me.tokens > 0 && !cur.passed && !cur.chal.some(x=>isMe(v,x.pid)));
+  const mineNow = (ph === 'place' && myTurn && cur.mine == null) || (ph === 'challenge' && tp && !isMe(v,tp.pid) && me.plays && me.tokens > 0 && !cur.passed && !cur.chal.some(x=>isMe(v,x.pid)));
   let h = `<div class="status ${mineNow?'mine':''}">${ph==='reveal' ? '' : `<div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div>`}<div class="who"><h3>${esc(title)}</h3><p>${esc(sub)}</p></div>${['place','challenge'].includes(ph) ? cdHTML() : ph==='loading' ? '<div class="eq"><i></i><i></i><i></i><i></i></div>' : ''}</div>`;
 
   if(v.isHost && ph !== 'reveal') h += hostBarHTML(v);
@@ -669,10 +671,10 @@ function playHTML(v){
 
   if(ph === 'reveal') return h + revealHTML(v);
 
-  const quiz = cur.quiz && me.plays ? `<div class="panel sec"><h3>¿Quién canta?</h3><div class="quiz">${cur.quiz.opts.map((o,i)=>`<button data-quiz="${i}" class="${cur.quiz.my===i?'pick':''}" ${cur.quiz.my!==undefined?'disabled':''}>${esc(o)}</button>`).join('')}</div>${cur.quiz.my!==undefined?'<p class="mut small" style="margin-top:8px">Respuesta guardada. Se revela al final.</p>':''}</div>` : '';
+  const quiz = cur.quiz && me.plays ? `<div class="panel sec"><h3>¿Quién canta?</h3><div class="quiz">${cur.quiz.opts.map((o,i)=>`<button data-quiz="${i}" class="${cur.quiz.my===i?'pick':''}" ${cur.quiz.my!=null?'disabled':''}>${esc(o)}</button>`).join('')}</div>${cur.quiz.my!=null?'<p class="mut small" style="margin-top:8px">Respuesta guardada. Se revela al final.</p>':''}</div>` : '';
 
   if(ph === 'place'){
-    if(myTurn && cur.mine === undefined){
+    if(myTurn && cur.mine == null){
       h += `<div class="sec">${tlHTML(mine.tl, {pick:true, sel:UI.sel})}</div>`;
       h += `<div class="sticky">${mode==='turnos' && me.tokens>0 && UI.sel==null ? `<button class="ghost" id="g-skip">${ic('skip')}Saltar canción</button>` : ''}<button class="main" id="g-place" ${UI.sel==null?'disabled':''}>${ic('check')}${UI.sel==null?'Elige un lugar':'Confirmar'}</button></div>`;
       h += quiz;
@@ -718,7 +720,7 @@ function hostBarHTML(v){
 function revealHTML(v){
   const cur = v.cur, s = cur.song, r = cur.res, mode = v.set.mode;
   const me = v.me || {}; let verdict = '';
-  if(me.plays){ const tried = r.ok[me.pid] !== undefined, got = r.got.includes(me.pid);
+  if(me.plays){ const tried = r.ok[me.pid] != null, got = r.got.includes(me.pid);
     verdict = got ? `<div class="verdict ok">${r.stolen ? '¡Robada!' : '¡Bien ahí!'}</div>` : tried ? `<div class="verdict bad">¡Nooo!</div>` : ''; }
   let h = verdict + `<div class="reveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="y" data-odo="${s.y}">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
   const lines = [];
@@ -728,7 +730,7 @@ function revealHTML(v){
     else lines.push(['bad', cur.turnSlot == null ? `${tp.name} no alcanzó a ubicarla` : `${tp.name} se equivocó`]);
     cur.chal.forEach(x => lines.push([r.ok[x.pid]?'ok':'bad', r.ok[x.pid] ? `${pName(v,x.pid)} desafió bien y ${r.stolen && r.got.includes(x.pid) ? 'se roba la carta' : 'acertó'}` : `${pName(v,x.pid)} desafió y perdió su ficha`]));
   } else {
-    v.players.filter(p=>p.plays).forEach(p => { const ok = r.ok[p.pid]; lines.push([ok?'ok':'bad', ok===undefined ? `${p.name} no la ubicó` : ok ? `${p.name} acertó` : `${p.name} se equivocó`]); });
+    v.players.filter(p=>p.plays).forEach(p => { const ok = r.ok[p.pid]; lines.push([ok?'ok':'bad', ok==null ? `${p.name} no la ubicó` : ok ? `${p.name} acertó` : `${p.name} se equivocó`]); });
   }
   if(cur.quiz){ const who = r.quizOk.map(pid=>pName(v,pid)); lines.push(['ok', who.length ? `Adivinaron el artista y ganan una ficha: ${who.join(', ')}` : 'Nadie adivinó el artista']); }
   h += `<div class="res">${lines.map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':'close')}<span>${esc(t)}</span></div>`).join('')}</div>`;
