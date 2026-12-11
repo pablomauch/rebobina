@@ -2,7 +2,7 @@
    Un teléfono crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -354,7 +354,7 @@ async function hNextSong(sameTurn, tries){
   if(!song){ toast('Se acabó el mazo'); return hEnd(); }
   H.k++;
   const turn = H.set.mode === 'turnos' ? (sameTurn && H.cur ? H.cur.turn : curTurn()) : null;
-  H.cur = {k:H.k, song, turn, by:{}, at:{}, chal:[], passed:{}, quiz:{}, quizOpts:quizFor(song)};
+  H.cur = {k:H.k, song, turn, by:{}, tent:{}, at:{}, chal:[], passed:{}, quiz:{}, quizOpts:quizFor(song)};
   H.phase = 'loading'; H.audioErr = null; push();
   const k = H.k;
   try{
@@ -400,6 +400,10 @@ function hAct(pid, m){
       if(H.set.mode === 'turnos') return hAfterPlace();
       push(); return hCheckAll();
     }
+    case 'sel': {
+      if(H.phase !== 'place' || !plays(p) || !c || c.by[pid] !== undefined) return;
+      const slot = m.slot|0; if(slot >= 0 && slot <= p.tl.length) c.tent[pid] = slot; return;
+    }
     case 'quiz': {
       if(!H.set.quiz || !c || !plays(p) || !['place','challenge'].includes(H.phase) || c.quiz[pid] !== undefined) return;
       c.quiz[pid] = m.i|0; push(); return;
@@ -435,7 +439,9 @@ function hAfterPlace(){
 }
 function hTimeUp(){
   if(H.phase !== 'place') return;
-  if(H.set.mode === 'turnos'){ if(H.cur.by[H.cur.turn] === undefined) H.cur.by[H.cur.turn] = null; return hAfterPlace(); }
+  const c = H.cur;
+  if(H.set.mode === 'turnos'){ if(c.by[c.turn] === undefined) c.by[c.turn] = c.tent[c.turn] ?? null; return hAfterPlace(); }
+  playing().forEach(p => { if(c.by[p.pid] === undefined && c.tent[p.pid] !== undefined) c.by[p.pid] = c.tent[p.pid]; });
   hReveal();
 }
 function hCheckAll(){
@@ -671,13 +677,13 @@ function playHTML(v){
 
   if(ph === 'reveal') return h + revealHTML(v);
 
-  const quiz = cur.quiz && me.plays ? `<div class="panel sec"><h3>¿Quién canta?</h3><div class="quiz">${cur.quiz.opts.map((o,i)=>`<button data-quiz="${i}" class="${cur.quiz.my===i?'pick':''}" ${cur.quiz.my!=null?'disabled':''}>${esc(o)}</button>`).join('')}</div>${cur.quiz.my!=null?'<p class="mut small" style="margin-top:8px">Respuesta guardada. Se revela al final.</p>':''}</div>` : '';
+  const quiz = cur.quiz && me.plays ? `<div class="panel sec"><h3>Bonus: ¿quién canta?</h3><p class="mut small" style="margin:-4px 0 10px">Si aciertas el artista ganas una ficha. No reemplaza ubicar la canción.</p><div class="quiz">${cur.quiz.opts.map((o,i)=>`<button data-quiz="${i}" class="${cur.quiz.my===i?'pick':''}" ${cur.quiz.my!=null?'disabled':''}>${esc(o)}</button>`).join('')}</div>${cur.quiz.my!=null?'<p class="mut small" style="margin-top:8px">Respuesta guardada. Se revela al final.</p>':''}</div>` : '';
 
   if(ph === 'place'){
     if(myTurn && cur.mine == null){
+      h += `<div class="howto">${ic('here')}<span>${UI.sel==null ? 'Toca dónde va la canción en tu línea' : 'Bien. Ahora toca <b>Confirmar</b> (o elige otro lugar)'}</span></div>`;
       h += `<div class="sec">${tlHTML(mine.tl, {pick:true, sel:UI.sel})}</div>`;
       h += `<div class="sticky">${mode==='turnos' && me.tokens>0 && UI.sel==null ? `<button class="ghost" id="g-skip">${ic('skip')}Saltar canción</button>` : ''}<button class="main" id="g-place" ${UI.sel==null?'disabled':''}>${ic('check')}${UI.sel==null?'Elige un lugar':'Confirmar'}</button></div>`;
-      h += quiz;
     } else if(myTurn){
       h += `<div class="sec">${tlHTML(mine.tl, {tags:{[cur.mine]:{txt:'Tu elección', cls:'c'}}})}</div>${quiz}`;
     } else {
@@ -769,7 +775,7 @@ function endHTML(v){
 function bindGame(v){
   const on = (id, f) => { const e = $(id); if(e) e.onclick = f; };
   on('#g-exit', () => { if(H){ if(confirmExit()) hostClose(); } else leaveC(); });
-  document.querySelectorAll('[data-slot]').forEach(e => e.onclick = () => { UI.sel = +e.dataset.slot; render(v); vibrate(15); });
+  document.querySelectorAll('[data-slot]').forEach(e => e.onclick = () => { UI.sel = +e.dataset.slot; if(v.phase === 'place') send({t:'sel', slot:UI.sel}); render(v); vibrate(15); SFX.init(); SFX.tick(); });
   on('#g-place', () => { if(UI.sel == null) return; send({t:'place', slot:UI.sel}); });
   on('#g-chal', () => { if(UI.sel == null) return; send({t:'chal', slot:UI.sel}); UI.sel = null; });
   on('#g-pass', () => send({t:'pass'}));

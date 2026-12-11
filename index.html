@@ -186,7 +186,11 @@ label.fld{display:flex;flex-direction:column;gap:6px;font-size:13.5px;color:var(
 @keyframes wob{0%,100%{transform:rotate(-.6deg)}50%{transform:rotate(.6deg) scale(1.01)}}
 .slot{height:16px;display:flex;align-items:center;justify-content:center;position:relative}
 .slot::before{content:"";position:absolute;left:14px;right:14px;top:50%;border-top:2px dotted var(--line)}
-.slot.sel-able{height:50px;cursor:pointer}
+.slot.sel-able{height:62px;cursor:pointer}
+.slot.sel-able .sl{font-size:15px;padding:10px 18px;background:var(--night3);border-color:var(--sun);color:var(--sun);animation:callme 1.6s ease-in-out infinite}
+@keyframes callme{50%{box-shadow:0 0 0 6px rgba(255,210,63,.18)}}
+.howto{display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:16px;background:rgba(255,210,63,.12);border:2px dashed var(--sun);color:var(--sun);font-weight:700;font-size:16px}
+.howto b{color:var(--cream)}
 .slot.sel-able::before{border-top:2px dashed var(--line2)}
 .slot .sl{position:relative;background:var(--night2);padding:6px 13px;border-radius:999px;border:2px solid var(--line2);font-size:13.5px;font-weight:700;color:var(--cream);display:flex;align-items:center;gap:6px;transition:transform .15s var(--bounce),background .15s}
 .slot.sel-able:hover .sl{background:var(--night3);transform:scale(1.04)}

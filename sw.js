@@ -1,5 +1,5 @@
 // Subir CACHE en cada versión nueva para que los teléfonos la descarguen
-const CACHE = 'rebobina-v1.1.1';
+const CACHE = 'rebobina-v1.1.2';
 const FILES = ['./', 'index.html', 'app.js', 'songs.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'fonts/shrikhand-latin-400-normal.woff2', 'fonts/anton-latin-400-normal.woff2', 'fonts/figtree-latin-400-normal.woff2', 'fonts/figtree-latin-500-normal.woff2', 'fonts/figtree-latin-700-normal.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
