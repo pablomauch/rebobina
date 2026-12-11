@@ -2,7 +2,7 @@
    Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '1.2.2';
+const VERSION = '1.3.0';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -209,6 +209,8 @@ const AU = {
     if(this.kind === 'spotify'){ if(this.playing){ await SP.pause(); this.playing=false; } else { await SP.resume(); this.playing=true; } }
     else if(this.kind === 'clip'){ if(this.el.paused){ await this.el.play(); this.playing=true; } else { this.el.pause(); this.playing=false; } }
   },
+  async pause(){ if(this.kind === 'spotify'){ if(this.playing){ await SP.pause(); this.playing = false; } } else if(this.kind === 'clip'){ this.el.pause(); this.playing = false; } },
+  async resume(){ if(this.playing || !this.kind) return; if(this.kind === 'spotify'){ await SP.resume(); } else { await this.el.play(); } this.playing = true; },
   async restart(){
     if(this.kind === 'spotify'){ await SP.seek(this.startAt); if(!this.playing){ await SP.resume(); this.playing=true; } }
     else if(this.kind === 'clip'){ this.el.currentTime = 0; await this.el.play(); this.playing = true; }
@@ -267,7 +269,7 @@ const myPid = () => { const tp = TEST_BC && new URLSearchParams(location.search)
 /* ====================== ANFITRIÓN ====================== */
 const HOST = 'host';
 let H = null;
-const DEF_SET = {mode:'turnos', goal:10, secs:45, tokens:2, quiz:true, audio:'clip', startAt:'inicio', src:{c:true,l:true,i:true}, pls:[], from:1950, to:2020, dev:null, devName:''};
+const DEF_SET = {mode:'turnos', goal:10, secs:45, tokens:2, quiz:true, year:false, bet:false, hint:false, trade:false, intro:false, flash:0, audio:'clip', startAt:'inicio', src:{c:true,l:true,i:true}, pls:[], from:1950, to:2020, dev:null, devName:''};
 function hostCreate(){
   const name = ($('#c-name').value||'').trim() || 'Anfitrión'; LS.set('name', name);
   const set = Object.assign({}, DEF_SET, LS.get('set', {}));
@@ -295,7 +297,7 @@ function hostCreate(){
     }
   });
 }
-function newPlayer(pid, name, conn){ return {pid, name, conn, online:true, spec:false, tv:false, tl:[], tokens:0}; }
+function newPlayer(pid, name, conn){ return {pid, name, conn, online:true, spec:false, tv:false, tl:[], tokens:0, lvl:'orig'}; }
 function hJoin(pid, name, tv, conn){
   let p = H.players.find(x=>x.pid===pid);
   if(p){ p.conn = conn; p.online = true; }
@@ -329,16 +331,24 @@ function prefetch(){
 }
 
 /* --- inicio de partida --- */
+const LVL = {orig:'Original', pro:'Pro', exp:'Expert'};
+const LVL_NEXT = {orig:'pro', pro:'exp', exp:'orig'};
+const TOK_CAP = 5;
+const THEMES = {c:'Ronda chilena', l:'Ronda latina', i:'Ronda internacional', d1950:'Solo los 50', d1960:'Solo los 60', d1970:'Solo los 70', d1980:'Solo los 80', d1990:'Solo los 90', d2000:'Solo los 2000', d2010:'Solo los 2010', d2020:'Solo los 2020'};
+const themeOk = (th, s) => th[0] === 'd' ? Math.floor(s.y/10)*10 === +th.slice(1) : s.o === th;
+const isCoop = () => H.set.mode === 'coop';
+const tlOf = p => isCoop() ? H.coop.tl : p.tl;
 function hStart(){
   const ps = H.players.filter(p => p.online && !p.tv && (p.pid !== HOST || H.hostPlays));
   if(!ps.length){ toast('Todavía no hay jugadores'); return; }
-  H.players.forEach(p => { p.spec = !ps.includes(p); p.tl = []; p.tokens = H.set.tokens; });
-  H.deck = buildDeck(); H.nextSong = null;
-  const need = ps.length * (H.set.goal + 4);
+  H.players.forEach(p => { p.spec = !ps.includes(p); p.tl = []; p.lvl = p.lvl || 'orig';
+    p.tokens = p.lvl === 'pro' ? 5 : p.lvl === 'exp' ? 3 : H.set.tokens; });
+  H.deck = buildDeck(); H.nextSong = null; H.nextTheme = null;
+  const need = (isCoop() ? 1 : ps.length) * (H.set.goal + 4);
   if(H.deck.length < ps.length + 5){ toast('El mazo tiene muy pocas canciones para estos filtros'); return; }
   if(H.deck.length < need) toast(`Ojo: el mazo tiene ${H.deck.length} canciones; puede acabarse antes de la meta`, 4000);
-  ps.forEach(p => { p.tl = [H.deck.shift()]; });
-  hMarkSeen(ps.map(p=>p.tl[0].id));
+  if(isCoop()){ H.coop = {tl:[H.deck.shift()], lives:H.set.tokens || 3}; hMarkSeen([H.coop.tl[0].id]); }
+  else { H.coop = null; ps.forEach(p => { p.tl = [H.deck.shift()]; }); hMarkSeen(ps.map(p=>p.tl[0].id)); }
   H.order = shuffle(ps.map(p=>p.pid)); H.ti = 0; H.round = 0;
   LS.set('set', H.set); AU.unlock(); SFX.init();
   hNextSong(false);
@@ -348,13 +358,26 @@ function curTurn(){ // siguiente jugador conectado
   for(let i=0;i<H.order.length;i++){ const pid = H.order[(H.ti+i) % H.order.length], p = H.players.find(x=>x.pid===pid); if(p && p.online && plays(p)){ H.ti = (H.ti+i) % H.order.length; return pid; } }
   return H.order[H.ti % H.order.length];
 }
+function drawFor(theme){
+  if(!theme) return draw();
+  if(H.nextSong){ H.deck.unshift(H.nextSong); H.nextSong = null; }
+  const i = H.deck.findIndex(s => themeOk(theme, s));
+  if(i < 0){ toast('No quedan canciones para esa ronda temática'); return draw(); }
+  return H.deck.splice(i, 1)[0];
+}
 async function hNextSong(sameTurn, tries){
   clearTimers(); tries = tries||0;
-  const song = draw();
+  const theme = (!sameTurn || !H.cur) ? H.nextTheme : (H.cur && H.cur.themeKey);
+  const song = drawFor(theme);
   if(!song){ toast('Se acabó el mazo'); return hEnd(); }
   H.k++;
-  const turn = H.set.mode === 'turnos' ? (sameTurn && H.cur ? H.cur.turn : curTurn()) : null;
-  H.cur = {k:H.k, song, turn, by:{}, tent:{}, at:{}, chal:[], passed:{}, quiz:{}, quizOpts:quizFor(song)};
+  if(!sameTurn) H.round++;
+  const mode = H.set.mode;
+  const flash = !sameTurn ? (mode === 'turnos' && H.set.flash > 0 && H.round % H.set.flash === 0) : !!(H.cur && H.cur.flash);
+  const turn = (mode === 'turnos' && !flash) || mode === 'coop' ? (sameTurn && H.cur && H.cur.turn ? H.cur.turn : curTurn()) : null;
+  if(!sameTurn) H.nextTheme = null;
+  H.cur = {k:H.k, song, turn, flash, themeKey:theme||null, theme:theme ? THEMES[theme] : null,
+    by:{}, tent:{}, at:{}, ans:{}, bet:{}, hint:{}, trade:{}, introBy:{}, introOpen:false, chal:[], passed:{}, opts:optsFor(song)};
   H.phase = 'loading'; H.audioErr = null; push();
   const k = H.k;
   try{
@@ -368,63 +391,99 @@ async function hNextSong(sameTurn, tries){
     H.audioErr = e.status === 404 ? 'nodev' : (e.status === 403 ? 'premium' : (e.message||'error')); push();
   }
 }
+const roundSecs = () => H.cur && H.cur.flash ? 12 : H.set.secs;
 function hBegin(){
-  H.phase = 'place'; H.audioErr = null; H.cur.deadline = Date.now() + H.set.secs*1000;
-  hMarkSeen([H.cur.song.id]);
-  later(hTimeUp, H.set.secs*1000 + 300);
+  const c = H.cur;
+  H.phase = 'place'; H.audioErr = null; c.deadline = Date.now() + roundSecs()*1000;
+  hMarkSeen([c.song.id]);
+  if(H.set.intro && !c.flash){ c.introOpen = true; const k = c.k; later(() => { if(H.cur.k === k && H.cur.introOpen && H.phase === 'place'){ AU.pause(); push(); } }, 3500); }
+  later(hTimeUp, roundSecs()*1000 + 300);
   prefetch(); push();
 }
-function quizFor(song){
-  const A = norm(firstArtist(song.a));
-  const near = shuffle(BANK.filter(s => norm(firstArtist(s.a)) !== A && Math.abs(s.y - song.y) <= 12 && (s.o === song.o || (s.o !== 'i') === (song.o !== 'i'))));
-  const opts = [song.a]; const used = new Set([A]);
-  for(const s of near.concat(shuffle(BANK))){ const n = norm(firstArtist(s.a)); if(!used.has(n)){ used.add(n); opts.push(s.a); } if(opts.length === 4) break; }
-  return shuffle(opts);
+function pickDistinct(main, pool, key, n){
+  const used = new Set([key(main)]), out = [main];
+  for(const s of pool){ const kk = key(s); if(kk && !used.has(kk)){ used.add(kk); out.push(s); } if(out.length === n) break; }
+  return out;
+}
+function optsFor(song){
+  const near = shuffle(BANK.filter(s => Math.abs(s.y - song.y) <= 12 && ((s.o !== 'i') === (song.o !== 'i'))));
+  const pool = near.concat(shuffle(BANK));
+  const art = pickDistinct(song, pool, s => norm(firstArtist(s.a)), 4).map(s => s.a);
+  const tit = pickDistinct(song, pool, s => norm(stripTitle(s.t)), 4).map(s => s.t);
+  return {a:shuffle(art), t:shuffle(tit)};
 }
 const okSlot = (tl, slot, y) => slot != null && slot >= 0 && slot <= tl.length && (slot === 0 || tl[slot-1].y <= y) && (slot === tl.length || tl[slot].y >= y);
-const insertSorted = (tl, s) => { let i = 0; while(i < tl.length && tl[i].y <= s.y) i++; tl.splice(i, 0, s); };
+const correctSlot = (tl, y) => { let i = 0; while(i < tl.length && tl[i].y <= y) i++; return i; };
+const insertSorted = (tl, s) => tl.splice(correctSlot(tl, s.y), 0, s);
 function turnPlayer(){ return H.players.find(p=>p.pid===H.cur.turn); }
+/* quiénes ubican la canción en esta ronda */
+function placers(){
+  const c = H.cur; if(!c) return [];
+  if(c.turn) return H.players.filter(p => p.pid === c.turn);
+  return playing().filter(p => p.online);
+}
+const isPlacer = pid => placers().some(p => p.pid === pid);
+const allowSlotsFor = (tl, y) => { const d = Math.floor(y/10)*10, ok = [];
+  for(let i=0;i<=tl.length;i++){ const lo = i ? tl[i-1].y : -1e9, hi = i < tl.length ? tl[i].y : 1e9; if(lo <= d+9 && hi >= d) ok.push(i); } return ok; };
+function spend(p, n){ if(isCoop()){ if(H.coop.lives < n) return false; H.coop.lives -= n; return true; } if(p.tokens < n) return false; p.tokens -= n; return true; }
+const wallet = p => isCoop() ? H.coop.lives : p.tokens;
 
 /* --- acciones (del anfitrión y de los jugadores) --- */
 function hAct(pid, m){
   if(!H) return;
   const p = H.players.find(x=>x.pid===pid), c = H.cur;
   const isHost = pid === HOST;
+  const placing = c && H.phase === 'place' && plays(p) && isPlacer(pid) && c.by[pid] === undefined;
   switch(m.t){
+    case 'sel': {   // elección provisoria: lugar, respuestas, año y apuesta
+      if(!c || !plays(p) || !['place','challenge'].includes(H.phase)) return;
+      if(m.slot != null && placing){ const slot = m.slot|0; if(slot >= 0 && slot <= tlOf(p).length) c.tent[pid] = slot; }
+      const a = c.ans[pid] = c.ans[pid] || {};
+      if(m.a != null) a.a = m.a|0; if(m.ti != null) a.t = m.ti|0; if(m.y != null) a.y = m.y|0;
+      if(m.bet != null && placing && H.set.bet && !isCoop()) c.bet[pid] = Math.max(0, Math.min(3, m.bet|0, p.tokens));
+      return;
+    }
     case 'place': {
-      if(H.phase !== 'place' || !plays(p) || !c) return;
-      const mine = H.set.mode === 'todos' ? p : (c.turn === pid ? p : null); if(!mine) return;
-      if(c.by[pid] !== undefined) return;
-      const slot = m.slot|0; if(slot < 0 || slot > p.tl.length) return;
-      c.by[pid] = slot; c.at[pid] = Date.now();
-      if(H.set.mode === 'turnos') return hAfterPlace();
+      if(!placing) return;
+      const slot = m.slot|0; if(slot < 0 || slot > tlOf(p).length) return;
+      hAct(pid, Object.assign({}, m, {t:'sel'}));
+      c.by[pid] = slot; c.at[pid] = Date.now(); if(c.introOpen) c.introBy[pid] = true;
+      if(c.turn) return isCoop() ? hReveal() : hAfterPlace();
       push(); return hCheckAll();
     }
-    case 'sel': {
-      if(H.phase !== 'place' || !plays(p) || !c || c.by[pid] !== undefined) return;
-      const slot = m.slot|0; if(slot >= 0 && slot <= p.tl.length) c.tent[pid] = slot; return;
+    case 'hint': {
+      if(!placing || !H.set.hint || c.hint[pid] || !spend(p, 1)) return;
+      c.hint[pid] = true; SFX.coin(); push(); return;
     }
-    case 'quiz': {
-      if(!H.set.quiz || !c || !plays(p) || !['place','challenge'].includes(H.phase) || c.quiz[pid] !== undefined) return;
-      c.quiz[pid] = m.i|0; push(); return;
+    case 'trade': {
+      if(!placing || !H.set.trade || !spend(p, 3)) return;
+      c.trade[pid] = true; c.by[pid] = correctSlot(tlOf(p), c.song.y); c.at[pid] = Date.now(); SFX.coin();
+      if(c.turn) return hReveal();
+      push(); return hCheckAll();
+    }
+    case 'more': {
+      if(!c || !c.introOpen || !(placing || isHost)) return;
+      c.introOpen = false; AU.resume().catch(()=>{}); push(); return;
     }
     case 'chal': {
-      if(H.phase !== 'challenge' || !plays(p) || pid === c.turn || p.tokens < 1 || c.passed[pid] || c.chal.some(x=>x.pid===pid)) return;
+      if(H.phase !== 'challenge' || isCoop() || !plays(p) || pid === c.turn || p.tokens < 1 || c.passed[pid] || c.chal.some(x=>x.pid===pid)) return;
       const tl = turnPlayer().tl, slot = m.slot|0;
       if(slot < 0 || slot > tl.length || slot === c.by[c.turn] || c.chal.some(x=>x.slot===slot)) return;
-      p.tokens--; c.chal.push({pid, slot}); SFX.coin(); push(); return hCheckAll();
+      p.tokens--; c.chal.push({pid, slot}); c.at[pid] = Date.now(); SFX.coin(); push(); return hCheckAll();
     }
     case 'pass': { if(H.phase !== 'challenge' || !c) return; c.passed[pid] = true; push(); return hCheckAll(); }
     case 'skip': {
-      if(H.phase !== 'place' || H.set.mode !== 'turnos' || c.turn !== pid || p.tokens < 1 || c.by[pid] !== undefined) return;
-      p.tokens--; SFX.coin(); return hNextSong(true);
+      if(!placing || !c.turn || !spend(p, 1)) return;
+      SFX.coin(); return hNextSong(true);
     }
   }
   if(!isHost) return;
   switch(m.t){
     case 'start': return hStart();
-    case 'next': return H.phase === 'reveal' ? (H.cur.winners && H.cur.winners.length ? hEnd() : hNextSong(false)) : null;
-    case 'lobby': { clearTimers(); AU.stop(); H.phase = 'lobby'; H.cur = null; H.players = H.players.filter(x=>x.online || x.pid===HOST); H.players.forEach(x=>{ x.spec = x.tv || (x.pid===HOST && !H.hostPlays); x.tl=[]; }); return push(); }
+    case 'next': return H.phase === 'reveal' ? (H.cur.over ? hEnd() : hNextSong(false)) : null;
+    case 'theme': { H.nextTheme = THEMES[m.th] ? m.th : null; return push(); }
+    case 'lvl': { const q = H.players.find(x=>x.pid===m.pid); if(q && H.phase === 'lobby'){ q.lvl = LVL_NEXT[q.lvl||'orig']; push(); } return; }
+    case 'lobby': { clearTimers(); AU.stop(); H.phase = 'lobby'; H.cur = null; H.coop = null; H.players = H.players.filter(x=>x.online || x.pid===HOST); H.players.forEach(x=>{ x.spec = x.tv || (x.pid===HOST && !H.hostPlays); x.tl=[]; }); return push(); }
     case 'retry': return H.phase === 'loading' ? (H.audioErr === 'gesture' ? AU.el.play().then(()=>{ AU.playing = true; hBegin(); }).catch(()=>toast('Toca de nuevo para que suene')) : (H.deck.unshift(H.cur.song), H.k++, hNextSong(true))) : null;
     case 'clips': { H.set.audio = 'clip'; H.deck.unshift(H.cur.song); H.k++; return hNextSong(true); }
     case 'swap': { if(!['loading','place'].includes(H.phase)) return; H.k++; return hNextSong(true); }
@@ -433,45 +492,81 @@ function hAct(pid, m){
 }
 function hAfterPlace(){
   clearTimers();
-  const c = H.cur, eligible = playing().filter(p => p.pid !== c.turn && p.online && p.tokens > 0);
+  const c = H.cur;
+  if(c.trade[c.turn]) return hReveal();
+  const eligible = playing().filter(p => p.pid !== c.turn && p.online && p.tokens > 0);
   if(!eligible.length) return hReveal();
   H.phase = 'challenge'; c.deadline = Date.now() + 15000; later(hReveal, 15300); push();
 }
 function hTimeUp(){
   if(H.phase !== 'place') return;
   const c = H.cur;
-  if(H.set.mode === 'turnos'){ if(c.by[c.turn] === undefined) c.by[c.turn] = c.tent[c.turn] ?? null; return hAfterPlace(); }
-  playing().forEach(p => { if(c.by[p.pid] === undefined && c.tent[p.pid] !== undefined) c.by[p.pid] = c.tent[p.pid]; });
+  placers().forEach(p => { if(c.by[p.pid] === undefined){ c.by[p.pid] = c.tent[p.pid] ?? null; if(c.by[p.pid] != null && c.introOpen) c.introBy[p.pid] = true; } });
+  if(c.turn && !isCoop()) return hAfterPlace();
   hReveal();
 }
 function hCheckAll(){
   if(!H || !H.cur) return;
   const c = H.cur, act = playing().filter(p=>p.online);
-  if(H.phase === 'place' && H.set.mode === 'todos' && act.every(p => c.by[p.pid] !== undefined)) return hReveal();
+  if(H.phase === 'place' && !c.turn && act.every(p => c.by[p.pid] !== undefined)) return hReveal();
   if(H.phase === 'challenge' && act.filter(p => p.pid !== c.turn && p.tokens > 0 && !c.chal.some(x=>x.pid===p.pid)).every(p => c.passed[p.pid])) return hReveal();
+}
+/* evalúa la jugada de un jugador sobre una línea */
+function judge(p, tl, slot, opt){
+  const c = H.cur, s = c.song, a = c.ans[p.pid] || {}, lvl = p.lvl || 'orig';
+  const traded = !!(opt && opt.traded);
+  const placeOk = traded || okSlot(tl, slot, s.y);
+  const artOk = a.a != null && c.opts.a[a.a] === s.a, titOk = a.t != null && c.opts.t[a.t] === s.t;
+  const yExact = a.y === s.y, yNear = a.y != null && Math.abs(a.y - s.y) <= 2;
+  let card = placeOk, miss = '';
+  if(!traded && placeOk && lvl !== 'orig' && !(artOk && titOk)){ card = false; miss = 'le faltó el artista o el título'; }
+  if(!traded && card && lvl === 'exp' && !yExact){ card = false; miss = 'le faltó el año exacto'; }
+  return {placeOk, card, artOk, titOk, yExact, yNear, miss, traded};
 }
 function hReveal(){
   if(!['place','challenge'].includes(H.phase)) return;
   clearTimers();
-  const c = H.cur, s = c.song, res = {ok:{}, got:[], quizOk:[]};
-  if(H.set.mode === 'turnos'){
-    const tp = turnPlayer(), tl = tp.tl;
-    res.ok[tp.pid] = okSlot(tl, c.by[tp.pid], s.y);
-    c.chal.forEach(x => { res.ok[x.pid] = okSlot(tl, x.slot, s.y); });
-    res.correct = (() => { let i = 0; while(i < tl.length && tl[i].y <= s.y) i++; return i; })();
-    if(res.ok[tp.pid]) res.got.push(tp.pid);
-    else { const w = c.chal.find(x => res.ok[x.pid]); if(w) { res.got.push(w.pid); res.stolen = true; } }
+  const c = H.cur, s = c.song, set = H.set, coop = isCoop();
+  const res = {ok:{}, card:{}, got:[], why:{}, delta:{}, miss:{}, quizOk:[]};
+  const note = (pid, t) => (res.why[pid] = res.why[pid] || []).push(t);
+  const give = (p, n, why) => { if(!n) return; if(coop){ const b = H.coop.lives; H.coop.lives = Math.max(0, Math.min(TOK_CAP, b + n)); n = H.coop.lives - b; } else { const b = p.tokens; p.tokens = Math.max(0, Math.min(TOK_CAP, b + n)); n = p.tokens - b; } if(n){ res.delta[p.pid] = (res.delta[p.pid]||0) + n; note(p.pid, (n>0?'+':'')+n+' '+(coop?(Math.abs(n)===1?'vida':'vidas'):(Math.abs(n)===1?'ficha':'fichas'))+' '+why); } };
+  res.prevTl = {}; playing().forEach(p => { res.prevTl[p.pid] = tlOf(p).slice(); });
+  const J = {};
+  const ps = placers();
+  ps.forEach(p => { J[p.pid] = judge(p, tlOf(p), c.by[p.pid], {traded:c.trade[p.pid]}); res.ok[p.pid] = c.by[p.pid] == null ? null : J[p.pid].placeOk; res.card[p.pid] = J[p.pid].card; if(J[p.pid].miss) res.miss[p.pid] = J[p.pid].miss; });
+  if(c.turn && !coop){
+    const tp = turnPlayer();
+    c.chal.forEach(x => { const q = H.players.find(y=>y.pid===x.pid); J[x.pid] = judge(q, tp.tl, x.slot); res.ok[x.pid] = J[x.pid].placeOk; res.card[x.pid] = J[x.pid].card; if(J[x.pid].miss) res.miss[x.pid] = J[x.pid].miss; });
+    res.correct = correctSlot(tp.tl, s.y);
+    if(J[tp.pid].card) res.got.push(tp.pid);
+    else { const w = c.chal.slice().sort((a,b)=>(c.at[a.pid]||0)-(c.at[b.pid]||0)).find(x => J[x.pid].card); if(w){ res.got.push(w.pid); res.stolen = true; } }
     H.ti = (H.ti + 1) % H.order.length;
-  } else {
-    playing().forEach(p => { if(c.by[p.pid] !== undefined){ res.ok[p.pid] = okSlot(p.tl, c.by[p.pid], s.y); if(res.ok[p.pid]) res.got.push(p.pid); } });
-  }
-  res.prevTl = {}; playing().forEach(p => { res.prevTl[p.pid] = p.tl.slice(); });
-  res.got.forEach(pid => insertSorted(H.players.find(x=>x.pid===pid).tl, s));
-  if(H.set.quiz) playing().forEach(p => { const i = c.quiz[p.pid]; if(i !== undefined && c.quizOpts[i] === s.a){ res.quizOk.push(p.pid); p.tokens = Math.min(5, p.tokens + 1); } });
+  } else if(coop){
+    const tp = turnPlayer();
+    if(J[tp.pid].card) res.got.push(tp.pid);
+    else if(!c.trade[tp.pid]) give(tp, -1, 'por el error');
+    H.ti = (H.ti + 1) % H.order.length;
+  } else if(c.flash){
+    const w = ps.filter(p => J[p.pid].card).sort((a,b) => (c.at[a.pid]||9e15) - (c.at[b.pid]||9e15))[0];
+    if(w) res.got.push(w.pid);
+  } else ps.forEach(p => { if(J[p.pid].card) res.got.push(p.pid); });
+  // cartas a las líneas
+  res.got.forEach(pid => { const q = H.players.find(x=>x.pid===pid); insertSorted(tlOf(q), s); });
+  // fichas: apuestas, año, intro, bonus artista + título
+  ps.forEach(p => { const j = J[p.pid], lvl = p.lvl || 'orig';
+    const b = c.bet[p.pid]|0; if(b && !coop && c.by[p.pid] != null && !j.traded) give(p, j.card ? b : -b, j.card ? 'por la apuesta' : 'perdidas en la apuesta');
+    if(set.year && lvl === 'orig' && !j.traded){ if(j.yExact) give(p, 2, 'por el año exacto'); else if(j.yNear) give(p, 1, 'por quedar cerca del año'); }
+    if(set.intro && c.introBy[p.pid] && j.card && !j.traded) give(p, 1, 'por adivinar con la intro');
+  });
+  if(set.quiz) playing().forEach(p => { if((p.lvl||'orig') !== 'orig' && !coop) return; const a = c.ans[p.pid]; if(!a) return;
+    const j = J[p.pid] || judge(p, tlOf(p), null);
+    if(j.artOk && j.titOk){ res.quizOk.push(p.pid); if(!coop || p.pid === c.turn) give(p, 1, 'por artista y título'); } });
   c.res = res; c.art = AU.art; H.phase = 'reveal';
-  c.winners = playing().filter(p => p.tl.length >= H.set.goal).map(p=>p.pid);
+  if(c.introOpen){ c.introOpen = false; AU.resume().catch(()=>{}); }
+  if(coop){ c.coopWin = H.coop.tl.length >= set.goal; c.coopLose = H.coop.lives <= 0; c.over = c.coopWin || c.coopLose; c.winners = []; }
+  else { c.winners = playing().filter(p => p.tl.length >= set.goal).map(p=>p.pid); c.over = c.winners.length > 0; }
   push();
-  H.players.forEach(p => { if(!plays(p)) return; const good = res.got.includes(p.pid); const tried = res.ok[p.pid] !== undefined;
+  H.players.forEach(p => { if(!plays(p)) return; const good = coop ? res.got.length > 0 : res.got.includes(p.pid); const tried = coop || res.ok[p.pid] != null;
     if(p.pid === HOST){ if(good) SFX.ok(); else if(tried) SFX.bad(); } else if(p.conn) p.conn.send({t:'fx', s: good ? 'ok' : tried ? 'bad' : null}); });
 }
 function hEnd(){
@@ -483,20 +578,27 @@ function hEnd(){
 }
 const pubCard = s => ({id:s.id, y:s.y, t:s.t, a:s.a});
 function viewFor(pid){
-  const p = H.players.find(x=>x.pid===pid), c = H.cur, ph = H.phase;
+  const p = H.players.find(x=>x.pid===pid), c = H.cur, ph = H.phase, set = H.set;
   const v = {code:H.code, phase:ph, k:H.k, isHost:pid===HOST, at:Date.now(),
-    me: p ? {pid, name:p.name, tokens:p.tokens, plays:plays(p), tv:p.tv} : null,
-    set:{mode:H.set.mode, goal:H.set.goal, secs:H.set.secs, quiz:H.set.quiz, tokens:H.set.tokens, audio:H.set.audio},
-    players:H.players.filter(x => !x.tv && (plays(x) || ph === 'lobby')).map(x => ({pid:x.pid, name:x.name, online:x.online, tokens:x.tokens, plays:plays(x), host:x.pid===HOST, tl:x.tl.map(pubCard)}))};
+    me: p ? {pid, name:p.name, tokens:p.tokens, plays:plays(p), tv:p.tv, lvl:p.lvl||'orig'} : null,
+    set:{mode:set.mode, goal:set.goal, secs:set.secs, quiz:set.quiz, tokens:set.tokens, audio:set.audio, year:set.year, bet:set.bet, hint:set.hint, trade:set.trade, intro:set.intro, flash:set.flash},
+    players:H.players.filter(x => !x.tv && (plays(x) || ph === 'lobby')).map(x => ({pid:x.pid, name:x.name, online:x.online, tokens:x.tokens, plays:plays(x), host:x.pid===HOST, lvl:x.lvl||'orig', tl:x.tl.map(pubCard)})),
+    coop:H.coop ? {tl:H.coop.tl.map(pubCard), lives:H.coop.lives} : null, nextTheme:H.nextTheme ? THEMES[H.nextTheme] : null};
   if(c && ['loading','place','challenge','reveal'].includes(ph)){
-    const cv = v.cur = {turn:c.turn, left:c.deadline ? c.deadline - Date.now() : null, total:ph==='challenge' ? 15000 : H.set.secs*1000,
-      placed:Object.keys(c.by).filter(k=>c.by[k]!=null), mine:c.by[pid] ?? null, quiz:H.set.quiz ? {opts:c.quizOpts, my:c.quiz[pid] ?? null} : null,
+    const placing = ph === 'place' && isPlacer(pid) && c.by[pid] === undefined;
+    const cv = v.cur = {turn:c.turn, flash:c.flash, theme:c.theme, left:c.deadline ? c.deadline - Date.now() : null, total:ph==='challenge' ? 15000 : roundSecs()*1000,
+      placers:placers().map(x=>x.pid), placed:Object.keys(c.by).filter(k=>c.by[k]!=null), placing,
+      mine:c.by[pid] ?? null, tent:c.tent[pid] ?? null, my:Object.assign({bet:c.bet[pid]||0}, c.ans[pid]||{}),
+      opts:c.opts, hint:c.hint[pid] ? {dec:Math.floor(c.song.y/10)*10, allow:allowSlotsFor(p ? tlOf(p) : [], c.song.y)} : null,
+      introOpen:c.introOpen, traded:!!c.trade[pid],
       chal:c.chal.map(x=>({pid:x.pid, slot:x.slot})), passed:!!c.passed[pid]};
-    if(H.set.mode === 'turnos' && ph !== 'place') cv.turnSlot = c.by[c.turn];
-    if(ph === 'reveal'){ cv.song = Object.assign(pubCard(c.song), {art:c.art}); cv.res = {ok:c.res.ok, got:c.res.got, quizOk:c.res.quizOk, stolen:!!c.res.stolen, correct:c.res.correct, prevTl:Object.fromEntries(Object.entries(c.res.prevTl).map(([k,t])=>[k,t.map(pubCard)])), by:c.by}; cv.answer = c.song.a; cv.winners = c.winners; }
+    if(c.turn && ph !== 'place') cv.turnSlot = c.by[c.turn];
+    if(ph === 'reveal'){ cv.song = Object.assign(pubCard(c.song), {art:c.art});
+      const r = c.res; cv.res = {ok:r.ok, card:r.card, got:r.got, why:r.why, miss:r.miss, quizOk:r.quizOk, stolen:!!r.stolen, by:c.by, traded:c.trade, prevTl:Object.fromEntries(Object.entries(r.prevTl).map(([k,t])=>[k,t.map(pubCard)]))};
+      cv.answer = {a:c.song.a, t:c.song.t}; cv.winners = c.winners; cv.over = !!c.over; cv.coopWin = !!c.coopWin; cv.coopLose = !!c.coopLose; }
   }
-  if(ph === 'end') v.rank = H.rank;
-  if(pid === HOST){ v.audio = {err:H.audioErr, playing:AU.playing, kind:AU.kind}; v.deckLeft = H.deck ? H.deck.length : 0; v.hostPlays = H.hostPlays; v.lobbySet = H.set; }
+  if(ph === 'end'){ v.rank = H.rank; v.coopEnd = H.coop ? {win:H.coop.tl.length >= set.goal, n:H.coop.tl.length} : null; }
+  if(pid === HOST){ v.audio = {err:H.audioErr, playing:AU.playing, kind:AU.kind}; v.deckLeft = H.deck ? H.deck.length : 0; v.hostPlays = H.hostPlays; v.lobbySet = set; v.nextThemeKey = H.nextTheme; }
   return v;
 }
 function push(){
@@ -541,23 +643,24 @@ function leaveC(){ if(!C) return; const n = C.net; C = null; try{ n && n.destroy
 function send(m){ if(H) hAct(HOST, m); else if(C && C.conn) C.conn.send(m); }
 
 /* ====================== RENDER DEL JUEGO ====================== */
-const UI = {k:-1, sel:null, fxK:-1, revK:-1};
+const UI = {k:-1, sel:null, ans:{}, fxK:-1, revK:-1};
 function afterFx(v){
   const cur = v.cur, me = v.me || {};
   // aviso de turno cuando arranca cada canción
   if(v.phase === 'place' && cur && UI.fxK !== v.k){
     UI.fxK = v.k;
-    if(v.set.mode === 'turnos'){ const tp = v.players.find(p=>p.pid===cur.turn), mine = tp && isMe(v, tp.pid);
-      turnFx(mine ? 'Te toca' : 'Turno de', mine ? '¡Tu turno!' : tp ? tp.name : '', mine ? 'var(--sun)' : AVC[Math.max(0, v.players.indexOf(tp)) % AVC.length]);
+    if(cur.flash) turnFx(cur.theme || 'Todos a la vez, 12 segundos', '¡Ronda relámpago!', 'var(--orange)');
+    else if(cur.turn){ const tp = v.players.find(p=>p.pid===cur.turn), mine = tp && isMe(v, tp.pid);
+      turnFx(cur.theme || (mine ? 'Te toca' : 'Turno de'), mine ? '¡Tu turno!' : tp ? tp.name : '', mine ? 'var(--sun)' : AVC[Math.max(0, v.players.indexOf(tp)) % AVC.length]);
       if(mine) vibrate([30,60,30]); }
-    else turnFx('Suena la canción', '¡Todos a la vez!', 'var(--mint)');
+    else turnFx(cur.theme || 'Suena la canción', '¡Todos a la vez!', 'var(--mint)');
   }
   // año que corre como odómetro en el revelado
   if(v.phase === 'reveal' && UI.revK !== v.k){
     UI.revK = v.k; const el = document.querySelector('[data-odo]');
     if(el && !matchMedia('(prefers-reduced-motion: reduce)').matches){ const y = +el.dataset.odo, y0 = Math.max(1950, y - 40), t0 = performance.now(), D = 900;
       (function step(t){ const p = Math.min(1, (t - t0)/D), e = 1 - Math.pow(1-p, 3); el.textContent = Math.round(y0 + (y - y0)*e); if(p < 1) requestAnimationFrame(step); })(t0); }
-    if(me.plays && cur.res.got.includes(me.pid)) confetti(60);
+    if((me.plays && cur.res.got.includes(me.pid)) || (v.coop && cur.res.got.length)) confetti(60);
   }
 }
 let turnT;
@@ -602,12 +705,12 @@ function render(v){
   if(!$('#s-game').classList.contains('on') && v) show('game');
   const g = $('#game');
   if(!v){ g.innerHTML = `<div class="status"><div class="who"><h3>Conectando con la sala ${esc(C && C.code)}</h3><p>Un momento…</p></div><div class="eq"><i></i><i></i><i></i><i></i></div></div><button class="ghost" id="g-exit">Cancelar</button>`; $('#g-exit').onclick = leaveC; return; }
-  if(v.k !== UI.k){ UI.k = v.k; UI.sel = null; }
+  if(v.k !== UI.k){ UI.k = v.k; UI.sel = null; UI.ans = {}; }
   const me = v.me || {}, cur = v.cur, mine = v.players.find(p=>isMe(v,p.pid));
   const tv = isTV(v); LASTV = v;
   document.body.classList.toggle('tvmode', tv);
-  if(tv){ g.innerHTML = tvHTML(v); bindGame(v); drawTvQr(v); startCd(v); if(v.phase === 'end') confetti(); afterFx(v); return; }
-  let h = `<div class="gtop"><button class="icon" id="g-exit" aria-label="Salir">${ic('close')}</button><span class="code">${esc(v.code)}</span><span style="flex:1"></span>${me.plays && v.phase!=='lobby' ? tokShort(me.tokens) : ''}</div>`;
+  if(tv){ g.innerHTML = tvHTML(v); bindGame(v); drawTvQr(v); startCd(v); if(v.phase === 'end' && !(v.coopEnd && !v.coopEnd.win)) confetti(); afterFx(v); return; }
+  let h = `<div class="gtop"><button class="icon" id="g-exit" aria-label="Salir">${ic('close')}</button><span class="code">${esc(v.code)}</span><span style="flex:1"></span>${me.plays && v.phase!=='lobby' ? (v.coop ? livesHTML(v.coop.lives) : tokShort(me.tokens)) : ''}</div>`;
   if(C && C.lost) h += `<div class="banner">Se cortó la conexión. Reconectando…</div>`;
 
   if(v.phase === 'lobby') h += lobbyHTML(v);
@@ -617,7 +720,7 @@ function render(v){
   g.innerHTML = h;
   bindGame(v);
   startCd(v);
-  if(v.phase === 'end' && v.rank && v.rank[0] && isMe(v, v.rank[0].pid)) confetti();
+  if(v.phase === 'end' && (v.coopEnd ? v.coopEnd.win : (v.rank && v.rank[0] && isMe(v, v.rank[0].pid)))) confetti();
   afterFx(v);
 }
 
@@ -641,85 +744,106 @@ function tlRowHTML(tl, o){
   if(!tl.length && !(o.tags && o.tags[0])) h += '<div class="tile empty">Sin cartas</div>';
   return h + '</div>';
 }
+const lvlTag = p => p.lvl && p.lvl !== 'orig' ? ` <span class="lvl ${p.lvl}">${LVL[p.lvl]}</span>` : '';
 function tvBoardHTML(v){
-  const goal = v.set.goal, turn = v.cur && v.cur.turn, placed = v.cur ? v.cur.placed : [];
-  return `<div class="tvboard">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="tbp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div class="nm"><b>${esc(p.name)}</b>${tokShort(p.tokens)}</div>${v.set.mode==='todos' && v.phase==='place' ? `<span class="ok-dot ${placed.includes(p.pid)?'on':''}">${ic('check')}</span>` : ''}<span class="ct">${p.tl.length}<small>/${goal}</small></span><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div>`).join('')}</div>`;
+  if(v.coop) return `<div class="tvboard"><div class="tbp"><span class="av" style="--avc:var(--mint)">${ic('check')}</span><div class="nm"><b>Equipo</b>${livesHTML(v.coop.lives)}</div><span class="ct">${v.coop.tl.length}<small>/${v.set.goal}</small></span><div class="bar"><i style="width:${Math.min(100,v.coop.tl.length/v.set.goal*100)}%"></i></div></div>
+    ${v.players.filter(p=>p.plays).map(p=>`<div class="tbp ${v.cur && p.pid===v.cur.turn?'turn':''}">${avHTML(p.name, v.players.indexOf(p))}<div class="nm"><b>${esc(p.name)}${lvlTag(p)}</b></div></div>`).join('')}</div>`;
+  const goal = v.set.goal, turn = v.cur && v.cur.turn, placed = v.cur ? v.cur.placed : [], multi = v.cur && !v.cur.turn && v.phase === 'place';
+  return `<div class="tvboard">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="tbp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div class="nm"><b>${esc(p.name)}${lvlTag(p)}</b>${tokShort(p.tokens)}</div>${multi ? `<span class="ok-dot ${placed.includes(p.pid)?'on':''}">${ic('check')}</span>` : ''}<span class="ct">${p.tl.length}<small>/${goal}</small></span><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div>`).join('')}</div>`;
 }
-function tvHTML(v){
-  const cur = v.cur, ph = v.phase, mode = v.set.mode;
-  const tp = cur && cur.turn ? v.players.find(p=>p.pid===cur.turn) : null;
+function roundTitle(v, tvMode){
+  const cur = v.cur, ph = v.phase, me = v.me || {};
+  const tp = cur && cur.turn ? v.players.find(p=>p.pid===cur.turn) : null, mineTurn = tp && isMe(v, tp.pid);
   let title = '', sub = '';
   if(ph === 'lobby'){ title = 'Únete a la sala'; sub = 'Escanea el QR o entra a la app con el código'; }
-  else if(ph === 'loading'){ title = 'Buscando la canción…'; sub = tp ? 'Turno de '+tp.name : 'Todos a la vez'; }
-  else if(ph === 'place'){ title = mode==='turnos' ? 'Turno de '+tp.name : '¡Todos a la vez!'; sub = mode==='turnos' ? tp.name+' está ubicando la canción' : `${cur.placed.length} de ${v.players.filter(p=>p.plays&&p.online).length} ya la ubicaron`; }
-  else if(ph === 'challenge'){ title = '¿Alguien desafía?'; sub = cur.turnSlot == null ? tp.name+' no alcanzó a ubicarla' : 'Quien tenga fichas puede elegir otro lugar en la línea de '+tp.name; }
-  else if(ph === 'reveal'){ title = 'Era de '+cur.song.y; sub = cur.song.t+', '+cur.song.a; }
-  else if(ph === 'end'){ title = 'Fin de la partida'; sub = ''; }
+  else if(ph === 'loading'){ title = 'Buscando la canción…'; sub = cur.flash ? 'Ronda relámpago' : tp ? 'Turno de '+tp.name : 'Todos a la vez'; }
+  else if(ph === 'place'){
+    if(cur.flash){ title = '¡Ronda relámpago!'; sub = 'El primero que acierte se lleva la carta'; }
+    else if(tp){ title = mineTurn && !tvMode ? 'Tu turno' : 'Turno de '+tp.name; sub = v.coop ? (mineTurn && !tvMode ? 'Ubica la canción en la línea del equipo' : tp.name+' ubica la canción en la línea del equipo') : (mineTurn && !tvMode ? 'Ubica la canción en tu línea' : tp.name+' está ubicando la canción'); }
+    else { title = !tvMode && cur.mine != null ? 'Listo' : tvMode ? '¡Todos a la vez!' : 'Ubica la canción'; sub = `${cur.placed.length} de ${v.players.filter(p=>p.plays&&p.online).length} ya la ubicaron`; }
+  }
+  else if(ph === 'challenge'){ title = !tvMode && mineTurn ? 'Los demás pueden desafiarte' : !tvMode ? '¿Desafías a '+tp.name+'?' : '¿Alguien desafía?'; sub = cur.turnSlot == null ? tp.name+' no alcanzó a ubicarla' : 'Si crees que se equivocó, elige otro lugar en su línea'; }
+  else if(ph === 'reveal'){ title = 'Era de '+cur.song.y; sub = tvMode ? cur.song.t+', '+cur.song.a : 'Así quedó la ronda'; }
+  else if(ph === 'end'){ title = 'Fin de la partida'; }
+  if(cur && cur.theme && ph !== 'reveal') sub = cur.theme + (sub ? '. ' + sub : '');
+  return {title, sub};
+}
+function tvHTML(v){
+  const cur = v.cur, ph = v.phase;
+  const tp = cur && cur.turn ? v.players.find(p=>p.pid===cur.turn) : null;
+  const {title, sub} = roundTitle(v, true);
   let h = `<div class="tvtop"><button class="icon" id="g-exit" aria-label="Salir">${ic('close')}</button><div class="wordmark">Rebobina</div><div class="tvtitle"><h2>${esc(title)}</h2>${sub?`<p>${esc(sub)}</p>`:''}</div>${['place','challenge'].includes(ph) ? cdHTML() : ''}<div class="tvjoin"><div><span class="mut">Sala</span><b>${esc(v.code)}</b></div><div class="qrbox" data-qr="96"></div></div></div>`;
   if(C && C.lost) h += `<div class="banner">Se cortó la conexión. Reconectando…</div>`;
-
   if(ph === 'lobby'){
     h += `<div class="tvgrid lob"><div class="tvmain"><div class="tvhero"><div class="qrbig" data-qr="260"></div><div><p class="mut">Código de la sala</p><div class="giantcode">${esc(v.code)}</div><p class="mut">${esc(joinURL(v.code).replace(/^https?:\/\//,''))}</p></div></div>
-      <div class="tvplayers">${v.players.map((p,i)=>`<div class="tvp ${p.online?'':'off'}">${avHTML(p.name,i)}<b>${esc(p.name)}</b>${p.host && !p.plays ? '<span class="mut">pone la música</span>' : ''}</div>`).join('') || '<p class="mut">Esperando jugadores…</p>'}</div></div>
-      ${v.isHost ? `<div class="tvside">${hostLobbyHTML(v)}</div>` : `<div class="tvside"><div class="panel"><h3>${mode==='turnos'?'Por turnos, con desafíos':'Todos a la vez'}</h3><p class="mut">Gana quien junte ${v.set.goal} cartas. Esperando que el anfitrión empiece.</p></div></div>`}</div>`;
+      <div class="tvplayers">${v.players.map((p,i)=>`<div class="tvp ${p.online?'':'off'}">${avHTML(p.name,i)}<b>${esc(p.name)}</b>${p.host && !p.plays ? '<span class="mut">pone la música</span>' : lvlTag(p)}</div>`).join('') || '<p class="mut">Esperando jugadores…</p>'}</div></div>
+      ${v.isHost ? `<div class="tvside">${hostLobbyHTML(v)}</div>` : `<div class="tvside"><div class="panel"><h3>${esc(modeName(v.set.mode))}</h3><p class="mut">${esc(modeGoal(v))}. Esperando que el anfitrión empiece.</p></div></div>`}</div>`;
     return h;
   }
   if(ph === 'end'){
     const r = v.rank || [], w = r[0];
-    h += `<div class="tvgrid"><div class="tvmain tvend"><svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="giantname">${esc(w?w.name:'—')}</div><p>${w?w.n+' cartas en la línea':''}</p>
-      ${w ? tlRowHTML((v.players.find(p=>p.pid===w.pid)||{tl:[]}).tl) : ''}</div><div class="tvside">${tvBoardHTML(v)}${v.isHost ? `<button class="main wide" id="g-again">${ic('redo')}Otra partida con la misma sala</button>` : ''}</div></div>`;
+    let main = '';
+    if(v.coopEnd) main = `<svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><div class="giantname">${v.coopEnd.win ? '¡Lo lograron!' : 'Se acabaron las vidas'}</div><p>${v.coopEnd.n} cartas en la línea del equipo</p>${tlRowHTML(v.coop.tl)}`;
+    else main = `<svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="giantname">${esc(w?w.name:'—')}</div><p>${w?w.n+' cartas en la línea':''}</p>${w ? tlRowHTML((v.players.find(p=>p.pid===w.pid)||{tl:[]}).tl) : ''}`;
+    h += `<div class="tvgrid"><div class="tvmain tvend">${main}</div><div class="tvside">${tvBoardHTML(v)}${v.isHost ? `<button class="main wide" id="g-again">${ic('redo')}Otra partida con la misma sala</button>` : ''}</div></div>`;
     return h;
   }
   let main = '';
   if(ph === 'reveal'){
     const s = cur.song, r = cur.res;
     main += `<div class="tvreveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="giantyear" data-odo="${s.y}">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
-    const lines = [];
-    if(mode === 'turnos'){
-      lines.push([r.got.includes(tp.pid)?'ok':'bad', r.got.includes(tp.pid) ? `${tp.name} acertó y se queda con la carta` : cur.turnSlot == null ? `${tp.name} no alcanzó a ubicarla` : `${tp.name} se equivocó`]);
-      cur.chal.forEach(x => lines.push([r.ok[x.pid]?'ok':'bad', r.ok[x.pid] ? `${pName(v,x.pid)} desafió bien${r.got.includes(x.pid)?' y se roba la carta':''}` : `${pName(v,x.pid)} desafió y perdió su ficha`]));
-    } else v.players.filter(p=>p.plays).forEach(p => { const ok = r.ok[p.pid]; lines.push([ok?'ok':'bad', ok==null ? `${p.name} no la ubicó` : ok ? `${p.name} acertó` : `${p.name} se equivocó`]); });
-    if(cur.quiz){ const who = r.quizOk.map(pid=>pName(v,pid)); lines.push([who.length?'ok':'bad', who.length ? `Adivinaron el artista: ${who.join(', ')}` : `Nadie adivinó el artista (era ${cur.answer})`]); }
-    main += `<div class="res tvres">${lines.map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':'close')}<span>${esc(t)}</span></div>`).join('')}</div>`;
-    const show = mode === 'turnos' ? [r.got[0] ? v.players.find(p=>p.pid===r.got[0]) : tp] : v.players.filter(p=>p.plays);
-    show.filter(Boolean).forEach(p => {
-      const got = r.got.includes(p.pid), tags = {};
-      if(!got){ const prev = r.prevTl[p.pid] || p.tl; let i = 0; while(i < prev.length && prev[i].y <= s.y) i++;
-        const by = mode==='turnos' ? (p.pid===tp.pid ? cur.turnSlot : null) : r.by[p.pid];
-        if(by != null && by !== i) tags[by] = {txt:'La puso aquí', cls:'bad'}; tags[i] = {txt:'Iba aquí', cls:'good'};
-        main += `<div class="tvline"><h3>${avHTML(p.name, v.players.indexOf(p))}${esc(p.name)}</h3>${tlRowHTML(prev, {tags})}</div>`; }
-      else main += `<div class="tvline"><h3>${avHTML(p.name, v.players.indexOf(p))}${esc(p.name)}</h3>${tlRowHTML(p.tl, {newId:s.id})}</div>`;
-    });
-  } else if(mode === 'turnos' && tp){
+    main += `<div class="res tvres">${resultLines(v).map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':c==='bad'?'close':'music')}<span>${esc(t)}</span></div>`).join('')}</div>`;
+    revealLines(v).forEach(L => { main += `<div class="tvline"><h3>${L.av}${esc(L.title)}</h3>${tlRowHTML(L.tl, L.o)}</div>`; });
+  } else if(tp){
     const tags = {}; if(ph !== 'place' && cur.turnSlot != null) tags[cur.turnSlot] = {txt:esc(tp.name)+' la puso aquí', cls:'c'};
     (cur.chal||[]).forEach(x => tags[x.slot] = {txt:ic('swords')+esc(pName(v,x.pid)), cls:'c'});
-    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">Suena una canción. ¿En qué año va?</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
-    main += `<div class="tvline big"><h3>${avHTML(tp.name, v.players.indexOf(tp))}Línea de ${esc(tp.name)}</h3>${tlRowHTML(tp.tl, {tags, gaps:true})}</div>`;
+    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">${cur.introOpen ? 'Solo la intro… ¿en qué año va?' : 'Suena una canción. ¿En qué año va?'}</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
+    main += `<div class="tvline big"><h3>${v.coop ? 'Línea del equipo' : avHTML(tp.name, v.players.indexOf(tp))+'Línea de '+esc(tp.name)}</h3>${tlRowHTML(v.coop ? v.coop.tl : tp.tl, {tags, gaps:true})}</div>`;
   } else {
-    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">Cada uno ubica la canción en su propia línea</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
-    v.players.filter(p=>p.plays).forEach(p => { main += `<div class="tvline">${'<h3>'+avHTML(p.name, v.players.indexOf(p))+esc(p.name)+(cur.placed.includes(p.pid)?' <span class="okt">ya la ubicó</span>':'')+'</h3>'}${tlRowHTML(p.tl)}</div>`; });
+    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">${cur.flash ? '¡Rápido! El primero que acierte se la lleva' : 'Cada uno ubica la canción en su propia línea'}</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
+    v.players.filter(p=>p.plays).forEach(p => { main += `<div class="tvline"><h3>${avHTML(p.name, v.players.indexOf(p))}${esc(p.name)}${cur.placed.includes(p.pid)?' <span class="okt">ya la ubicó</span>':''}</h3>${tlRowHTML(p.tl)}</div>`; });
   }
   h += `<div class="tvgrid"><div class="tvmain">${main}</div><div class="tvside">${tvBoardHTML(v)}${v.isHost ? hostBarHTML(v) : ''}</div></div>`;
   return h;
 }
 
+/* ====================== SALA ====================== */
+const modeName = m => ({turnos:'Por turnos, con desafíos', todos:'Todos a la vez', coop:'Cooperativo'}[m] || m);
+const modeGoal = v => v.set.mode === 'coop' ? `Juntos tienen que llegar a ${v.set.goal} cartas sin perder las vidas` : `Gana quien junte ${v.set.goal} cartas`;
+function extrasList(s){
+  const x = [];
+  if(s.quiz) x.push('Bonus por artista y título'); if(s.year) x.push('Año exacto'); if(s.bet && s.mode !== 'coop') x.push('Doble o nada');
+  if(s.hint) x.push('Pista pagada'); if(s.trade) x.push('Canje de 3 fichas'); if(s.intro) x.push('Adivina la intro');
+  if(s.flash && s.mode === 'turnos') x.push('Ronda relámpago cada '+s.flash); return x;
+}
 function lobbyHTML(v){
   let h = `<div class="panel lobby"><div class="row" style="align-items:center"><div><p class="mut small">Código de la sala</p><div class="bigcode">${esc(v.code)}</div>${v.isHost ? `<button class="ghost" id="g-share" style="margin-top:10px">${ic('share')}Invitar</button>` : ''}</div>${v.isHost ? `<div class="qr" id="qr"></div>` : ''}</div></div>`;
-  h += `<div class="panel"><h3>Jugadores</h3><div class="plist">${v.players.map(p => `<div class="pl ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span>${p.host ? `<span class="h">${p.plays ? 'Anfitrión' : 'Pone la música'}</span>` : ''}</div>`).join('')}</div></div>`;
+  h += `<div class="panel"><h3>Jugadores</h3>${v.isHost ? '<p class="mut small" style="margin-top:-6px">Toca el nivel de cada uno para cambiarlo: Original, Pro o Expert.</p>' : ''}<div class="plist">${v.players.map(p => `<div class="pl ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span>${p.host && !p.plays ? `<span class="h">Pone la música</span>` : v.isHost ? `<button class="lvlbtn ${p.lvl}" data-lvl="${esc(p.pid)}">${LVL[p.lvl]}</button>` : `<span class="lvl ${p.lvl}">${LVL[p.lvl]}</span>`}</div>`).join('')}</div></div>`;
   if(v.isHost) h += hostLobbyHTML(v);
-  else h += `<div class="panel"><p>${v.set.mode === 'turnos' ? 'Por turnos, con desafíos' : 'Todos a la vez'}. Gana quien junte ${v.set.goal} cartas.</p><p class="mut small">Esperando que el anfitrión empiece la partida.</p></div>`;
+  else { const ex = extrasList(v.set); h += `<div class="panel"><h3>${esc(modeName(v.set.mode))}</h3><p>${esc(modeGoal(v))}.</p>${ex.length ? `<p class="mut small">Desafíos: ${esc(ex.join(', '))}.</p>` : ''}${v.me && v.me.lvl !== 'orig' ? `<p class="small">Tu nivel: <b>${LVL[v.me.lvl]}</b>. ${v.me.lvl==='pro' ? 'Para ganar la carta también tienes que acertar artista y título.' : 'Para ganar la carta tienes que acertar artista, título y el año exacto.'}</p>` : ''}<p class="mut small">Esperando que el anfitrión empiece la partida.</p></div>`; }
   return h;
 }
 function hostLobbyHTML(v){
   const s = v.lobbySet, pls = getPls(), pool = songPool(s).length;
   const decs = [1950,1960,1970,1980,1990,2000,2010,2020];
   const seg = (key, opts) => `<div class="seg" data-set="${key}">${opts.map(([val,txt]) => `<button class="${String(s[key])===String(val)?'on':''}" data-v="${val}">${txt}</button>`).join('')}</div>`;
-  let h = `<div class="panel"><h3>Modo</h3>${seg('mode', [['turnos','Por turnos'],['todos','Todos a la vez']])}
-    <p class="mut small">${s.mode==='turnos' ? 'Cada uno en su turno, y los demás pueden desafiar con fichas.' : 'Todos ubican la misma canción a la vez. Nadie espera.'}</p>
+  const tog = (key, title, desc) => `<div class="toggle"><span>${title}<br><span class="mut small">${desc}</span></span><button class="sw ${s[key]?'on':''}" data-tog="${key}" aria-label="${title}"></button></div>`;
+  const coop = s.mode === 'coop';
+  let h = `<div class="panel"><h3>Modo</h3>${seg('mode', [['turnos','Por turnos'],['todos','Todos a la vez'],['coop','Cooperativo']])}
+    <p class="mut small">${s.mode==='turnos' ? 'Cada uno en su turno. Los demás pueden desafiar con fichas y robar la carta.' : s.mode==='todos' ? 'Todos ubican la misma canción en su línea a la vez. Nadie espera.' : 'Todos arman una sola línea, por turnos. Cada error cuesta una vida.'}</p>
     <div class="row"><label class="fld">Meta (cartas)<select data-num="goal">${[5,7,10,12,15].map(n=>`<option ${s.goal===n?'selected':''} value="${n}">${n}</option>`).join('')}</select></label>
     <label class="fld">Tiempo<select data-num="secs">${[20,30,45,60,90].map(n=>`<option ${s.secs===n?'selected':''} value="${n}">${n} s</option>`).join('')}</select></label>
-    <label class="fld">Fichas<select data-num="tokens">${[0,1,2,3,4].map(n=>`<option ${s.tokens===n?'selected':''} value="${n}">${n}</option>`).join('')}</select></label></div>
-    <div class="toggle"><span>¿Quién canta?<br><span class="mut small">Adivinar el artista da una ficha</span></span><button class="sw ${s.quiz?'on':''}" data-tog="quiz" aria-label="Quién canta"></button></div></div>`;
+    <label class="fld">${coop?'Vidas':'Fichas'}<select data-num="tokens">${(coop?[1,2,3,4,5]:[0,1,2,3,4,5]).map(n=>`<option ${s.tokens===n?'selected':''} value="${n}">${n}</option>`).join('')}</select></label></div>
+    ${coop ? '' : '<p class="mut small">Pro parte con 5 fichas y Expert con 3, como en el juego original, y no ganan fichas nuevas.</p>'}</div>`;
+  h += `<div class="panel"><h3>Desafíos</h3>
+    ${tog('quiz', 'Artista y título', 'Mientras suena, elegir quién canta y cómo se llama. Acertar ambos da una ficha')}
+    ${tog('year', 'Año exacto', 'Elegir el año: 2 fichas si es exacto, 1 si quedas a 2 años o menos')}
+    ${coop ? '' : tog('bet', 'Doble o nada', 'Apostar hasta 3 fichas antes de confirmar: si aciertas las ganas, si fallas las pierdes')}
+    ${tog('hint', 'Pista pagada', 'Por 1 ficha te dice la década y oculta los lugares imposibles')}
+    ${tog('trade', 'Canje de 3 fichas', 'Cambiar 3 fichas por la carta, sin adivinar')}
+    ${tog('intro', 'Adivina la intro', 'Suenan solo 3 segundos. Si la ubicas sin pedir más, ganas una ficha extra')}
+    ${s.mode === 'turnos' ? `<div class="toggle"><span>Ronda relámpago<br><span class="mut small">Todos a la vez con 12 segundos: el primero que acierta se la lleva</span></span><select data-num="flash" style="width:auto">${[[0,'No'],[3,'Cada 3'],[5,'Cada 5'],[8,'Cada 8']].map(([n,t])=>`<option ${s.flash===n?'selected':''} value="${n}">${t}</option>`).join('')}</select></div>` : ''}
+    <p class="mut small">Durante la partida puedes lanzar rondas temáticas (solo chilenas, solo los 80…) desde el botón de siguiente canción.</p></div>`;
   h += `<div class="panel"><h3>Canciones</h3><div class="chips">${Object.keys(SRC_NAMES).map(k => `<button class="chip ${s.src[k]?'on':''}" data-src="${k}">${SRC_NAMES[k]} <b>${BANK.filter(x=>x.o===k).length}</b></button>`).join('')}
     ${pls.map(p => `<button class="chip ${s.pls.includes(p.id)?'on':''}" data-pl="${p.id}">${esc(p.name)} <b>${p.songs.length}</b></button>`).join('')}</div>
     <div class="row"><label class="fld">Desde<select data-num="from">${decs.map(d=>`<option ${s.from===d?'selected':''} value="${d}">${d===1950?'Los 50 o antes':'Los '+String(d).slice(2)}</option>`).join('')}</select></label>
@@ -739,42 +863,71 @@ function hostLobbyHTML(v){
   return h;
 }
 
+/* ====================== JUGADA ====================== */
+const livesHTML = n => `<span class="lives" aria-label="${n} vidas">${Array.from({length:Math.max(n,0)},()=>`<svg class="i" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>`).join('') || '—'}</span>`;
+const myWallet = v => v.coop ? v.coop.lives : (v.me ? v.me.tokens : 0);
+function answersHTML(v, mode){   // mode: 'need' (obligatorio por nivel), 'bonus'
+  const cur = v.cur, my = Object.assign({}, cur.my, UI.ans), o = cur.opts;
+  const head = mode === 'need' ? `<h3>Artista y título</h3><p class="mut small sub">En tu nivel ${LVL[v.me.lvl]} tienes que acertar los dos para quedarte con la carta.</p>`
+    : `<h3>Bonus: artista y título</h3><p class="mut small sub">Si aciertas los dos ganas ${v.coop ? 'una vida' : 'una ficha'}. Puedes cambiar tu respuesta hasta que se revele.</p>`;
+  return `<div class="panel sec">${head}<p class="qlab">¿Quién canta?</p><div class="quiz">${o.a.map((x,i)=>`<button data-qa="a:${i}" class="${my.a===i?'pick':''}">${esc(x)}</button>`).join('')}</div>
+    <p class="qlab">¿Cómo se llama?</p><div class="quiz">${o.t.map((x,i)=>`<button data-qa="t:${i}" class="${my.t===i?'pick':''}">${esc(x)}</button>`).join('')}</div></div>`;
+}
+function yearHTML(v, need){
+  const my = Object.assign({}, v.cur.my, UI.ans), y = my.y ?? null;
+  return `<div class="panel sec"><h3>${need ? 'Año exacto' : 'Bonus: el año exacto'}</h3><p class="mut small sub">${need ? 'En nivel Expert tienes que acertar el año para quedarte con la carta.' : '2 fichas si es exacto, 1 si quedas a 2 años o menos.'}</p>
+    <div class="yearpick"><button class="icon" data-ystep="-1" aria-label="Un año menos">${ic('back')}</button><output id="yout">${y ?? '¿?'}</output><button class="icon" data-ystep="1" aria-label="Un año más" style="transform:scaleX(-1)">${ic('back')}</button></div>
+    <input type="range" id="yrange" min="1950" max="2026" step="1" value="${y ?? 1990}" aria-label="Año"></div>`;
+}
+function betHTML(v){
+  const my = Object.assign({}, v.cur.my, UI.ans), b = my.bet|0, max = Math.min(3, v.me.tokens);
+  return `<div class="panel sec"><h3>Doble o nada</h3><p class="mut small sub">Si aciertas ganas lo que apuestes. Si fallas, lo pierdes.</p><div class="seg">${[0,1,2,3].filter(n=>n<=max).map(n=>`<button data-bet="${n}" class="${b===n?'on':''}">${n ? n+' ficha'+(n>1?'s':'') : 'No apuesto'}</button>`).join('')}</div></div>`;
+}
+function toolsHTML(v){
+  const cur = v.cur, s = v.set, w = myWallet(v), unit = v.coop ? 'vida' : 'ficha', units = v.coop ? 'vidas' : 'fichas', b = [];
+  if(cur.introOpen) b.push(`<button class="hot" id="g-more">${ic('play')}Escuchar más</button>`);
+  if(s.hint && !cur.hint && w >= 1) b.push(`<button id="g-hint">${ic('help')}Pista (1 ${unit})</button>`);
+  if(s.trade && w >= 3) b.push(`<button id="g-trade">${ic('check')}Canjear 3 ${units}</button>`);
+  if(cur.turn && !cur.flash && w >= 1) b.push(`<button class="ghost" id="g-skip">${ic('skip')}Saltar (1 ${unit})</button>`);
+  return b.length ? `<div class="tools">${b.join('')}</div>` : '';
+}
 function playHTML(v){
-  const me = v.me || {}, cur = v.cur, mode = v.set.mode, ph = v.phase;
+  const me = v.me || {}, cur = v.cur, ph = v.phase, s = v.set;
   const tp = cur && cur.turn ? v.players.find(p=>p.pid===cur.turn) : null;
   const mine = v.players.find(p=>isMe(v,p.pid));
-  const myTurn = mode === 'turnos' ? (tp && isMe(v, tp.pid)) : me.plays;
-  let title = '', sub = '';
-  if(ph === 'loading'){ title = 'Buscando la canción…'; sub = mode==='turnos' && tp ? 'Turno de '+tp.name : 'Todos a la vez'; }
-  else if(ph === 'place'){
-    if(mode === 'turnos'){ title = myTurn ? 'Tu turno' : 'Turno de '+tp.name; sub = myTurn ? 'Ubica la canción en tu línea' : tp.name+' está ubicando la canción'; }
-    else { const done = cur.placed.length, tot = v.players.filter(p=>p.plays && p.online).length; title = cur.mine != null ? 'Listo' : 'Ubica la canción'; sub = `${done} de ${tot} ya la ubicaron`; }
-  }
-  else if(ph === 'challenge'){ title = isMe(v, tp.pid) ? 'Los demás pueden desafiarte' : '¿Desafías a '+tp.name+'?'; sub = cur.turnSlot == null ? tp.name+' no alcanzó a ubicarla' : 'Si crees que se equivocó, elige otro lugar en su línea'; }
-  else if(ph === 'reveal'){ title = 'Era de '+cur.song.y; sub = 'Así quedó la ronda'; }
-  const mineNow = (ph === 'place' && myTurn && cur.mine == null) || (ph === 'challenge' && tp && !isMe(v,tp.pid) && me.plays && me.tokens > 0 && !cur.passed && !cur.chal.some(x=>isMe(v,x.pid)));
-  let h = `<div class="status ${mineNow?'mine':''}">${ph==='reveal' ? '' : `<div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div>`}<div class="who"><h3>${esc(title)}</h3><p>${esc(sub)}</p></div>${['place','challenge'].includes(ph) ? cdHTML() : ph==='loading' ? '<div class="eq"><i></i><i></i><i></i><i></i></div>' : ''}</div>`;
-
+  const myTl = v.coop ? v.coop.tl : mine ? mine.tl : [];
+  const {title, sub} = roundTitle(v, false);
+  const lvl = me.lvl || 'orig';
+  const mineNow = cur && (cur.placing || (ph === 'challenge' && tp && !isMe(v,tp.pid) && me.plays && me.tokens > 0 && !cur.passed && !cur.chal.some(x=>isMe(v,x.pid))));
+  let h = `<div class="status ${mineNow?'mine':''} ${cur && cur.flash ? 'flash' : ''}">${ph==='reveal' ? '' : `<div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div>`}<div class="who"><h3>${esc(title)}</h3><p>${esc(sub)}</p></div>${['place','challenge'].includes(ph) ? cdHTML() : ph==='loading' ? '<div class="eq"><i></i><i></i><i></i><i></i></div>' : ''}</div>`;
+  if(v.coop && ph !== 'reveal') h += `<div class="coopbar">Línea del equipo: <b>${v.coop.tl.length}/${s.goal}</b> ${livesHTML(v.coop.lives)}</div>`;
   if(v.isHost && ph !== 'reveal') h += hostBarHTML(v);
-
   if(ph === 'loading'){ h += boardHTML(v); return h; }
-
   if(ph === 'reveal') return h + revealHTML(v);
 
-  const quiz = cur.quiz && me.plays ? `<div class="panel sec"><h3>Bonus: ¿quién canta?</h3><p class="mut small" style="margin:-4px 0 10px">Si aciertas el artista ganas una ficha. No reemplaza ubicar la canción.</p><div class="quiz">${cur.quiz.opts.map((o,i)=>`<button data-quiz="${i}" class="${cur.quiz.my===i?'pick':''}" ${cur.quiz.my!=null?'disabled':''}>${esc(o)}</button>`).join('')}</div>${cur.quiz.my!=null?'<p class="mut small" style="margin-top:8px">Respuesta guardada. Se revela al final.</p>':''}</div>` : '';
-
+  const needAns = lvl !== 'orig' && !v.coop;
+  const showAns = me.plays && (s.quiz || needAns) && (!v.coop || cur.placing);
   if(ph === 'place'){
-    if(myTurn && cur.mine == null){
-      h += `<div class="howto">${ic('here')}<span>${UI.sel==null ? 'Toca dónde va la canción en tu línea' : 'Bien. Ahora toca <b>Confirmar</b> (o elige otro lugar)'}</span></div>`;
-      h += `<div class="sec">${tlHTML(mine.tl, {pick:true, sel:UI.sel})}</div>`;
-      h += `<div class="sticky">${mode==='turnos' && me.tokens>0 && UI.sel==null ? `<button class="ghost" id="g-skip">${ic('skip')}Saltar canción</button>` : ''}<button class="main" id="g-place" ${UI.sel==null?'disabled':''}>${ic('check')}${UI.sel==null?'Elige un lugar':'Confirmar'}</button></div>`;
-      h += quiz.replace('No reemplaza ubicar la canción.', 'Respóndelo antes de confirmar: no reemplaza ubicar la canción.');
-    } else if(myTurn){
-      h += `<div class="sec">${tlHTML(mine.tl, {tags:{[cur.mine]:{txt:'Tu elección', cls:'c'}}})}</div>${quiz}`;
+    if(cur.placing){
+      const sel = UI.sel ?? cur.tent;
+      h += `<div class="howto">${ic('here')}<span>${sel==null ? (v.coop ? 'Toca dónde va la canción en la línea del equipo' : 'Toca dónde va la canción en tu línea') : 'Bien. Completa lo que falte y toca <b>Confirmar</b>'}</span></div>`;
+      if(cur.introOpen) h += `<div class="introbar">${ic('music')}<span>Suena solo la intro. Si la ubicas sin pedir más, ganas una ficha extra.</span></div>`;
+      h += toolsHTML(v);
+      if(cur.hint) h += `<div class="hintbar">${ic('help')}<span>Pista: es de los <b>${cur.hint.dec}</b>. Solo quedan los lugares posibles.</span></div>`;
+      const hide = cur.hint ? Array.from({length:myTl.length+1},(_,i)=>i).filter(i=>!cur.hint.allow.includes(i)) : [];
+      h += `<div class="sec">${tlHTML(myTl, {pick:true, sel, hide})}</div>`;
+      if(showAns) h += answersHTML(v, needAns ? 'need' : 'bonus');
+      if(s.year || lvl === 'exp') h += yearHTML(v, lvl === 'exp');
+      if(s.bet && !v.coop && me.tokens > 0) h += betHTML(v);
+      h += `<div class="sticky"><button class="main" id="g-place" ${sel==null?'disabled':''}>${ic('check')}${sel==null?'Elige un lugar':'Confirmar'}</button></div>`;
+    } else if(me.plays && cur.placers.includes(me.pid)){
+      h += `<div class="sec">${tlHTML(myTl, {tags:{[cur.mine]:{txt:cur.traded ? 'Canjeada' : 'Tu elección', cls:'c'}}})}</div>`;
+      h += `<p class="mut" style="text-align:center">Listo. Esperando a los demás…</p>`;
+      if(showAns) h += answersHTML(v, needAns ? 'need' : 'bonus');
     } else {
-      h += quiz;
-      if(tp) h += `<div class="sec"><h3>Línea de ${esc(tp.name)}</h3>${tlHTML(tp.tl)}</div>`;
-      h += boardHTML(v);
+      if(showAns) h += answersHTML(v, needAns ? 'need' : 'bonus');
+      if(tp) h += `<div class="sec"><h3>${v.coop ? 'Línea del equipo' : 'Línea de '+esc(tp.name)}</h3>${tlHTML(v.coop ? v.coop.tl : tp.tl)}</div>`;
+      if(!v.coop) h += boardHTML(v);
     }
     return h;
   }
@@ -783,12 +936,12 @@ function playHTML(v){
     cur.chal.forEach(x => tags[x.slot] = {txt:ic('swords')+esc(pName(v,x.pid)), cls:'c'});
     const iChal = cur.chal.find(x=>isMe(v,x.pid));
     const can = me.plays && !isMe(v, tp.pid) && me.tokens > 0 && !iChal && !cur.passed;
-    if(can && UI.sel != null && !tags[UI.sel]){ h += `<div class="sec">${tlHTML(tp.tl, {tags, pick:true, sel:UI.sel})}</div>`; }
+    if(can && UI.sel != null && !tags[UI.sel]) h += `<div class="sec">${tlHTML(tp.tl, {tags, pick:true, sel:UI.sel})}</div>`;
     else h += `<div class="sec">${tlHTML(tp.tl, {tags, pick:can})}</div>`;
     if(can) h += `<div class="sticky"><button class="ghost" id="g-pass">Paso</button><button class="main" id="g-chal" ${UI.sel==null?'disabled':''}>${ic('swords')}${UI.sel==null?'Elige otro lugar':'Desafiar'}</button></div>`;
     else if(iChal) h += `<p class="mut">Desafío enviado. Si ${esc(tp.name)} falló y tú acertaste, la carta es tuya.</p>`;
     else if(me.plays && !isMe(v,tp.pid) && me.tokens < 1) h += `<p class="mut">No te quedan fichas para desafiar.</p>`;
-    h += quiz;
+    if(me.plays && (s.quiz || needAns)) h += answersHTML(v, needAns ? 'need' : 'bonus');
     return h;
   }
   return h;
@@ -802,57 +955,91 @@ function hostBarHTML(v){
     return `<div class="panel"><p>${esc(msg)}</p><div class="row"><button class="main" id="g-retry">${ic(a.err==='gesture'?'play':'redo')}${a.err==='gesture'?'Que suene':'Reintentar'}</button>${v.set.audio==='spotify'?`<button class="ghost" id="g-clips">Usar clips</button>`:''}</div></div>`;
   }
   if(ph === 'reveal'){
-    const end = v.cur.winners && v.cur.winners.length;
-    return `<div class="sticky" style="order:99"><button class="main" id="g-next">${ic(end?'check':'next')}${end?'Ver el resultado':'Siguiente canción'}</button></div>`;
+    const end = v.cur.over;
+    const th = end ? '' : `<label class="fld themepick">Próxima ronda<select id="g-theme"><option value="">Normal</option>${Object.entries(THEMES).map(([k,t])=>`<option value="${k}" ${v.nextThemeKey===k?'selected':''}>${t}</option>`).join('')}</select></label>`;
+    return `<div class="sticky stack" style="order:99">${th}<button class="main" id="g-next">${ic(end?'check':'next')}${end?'Ver el resultado':'Siguiente canción'}</button></div>`;
   }
-  if(['place','challenge'].includes(ph)) return `<div class="hostbar"><button id="g-pp">${ic(a.playing?'pause':'play')}${a.playing?'Pausa':'Seguir'}</button><button id="g-rs">${ic('redo')}Repetir</button>${ph==='place'?`<button id="g-swap">${ic('skip')}Otra</button>`:''}</div>`;
+  if(['place','challenge'].includes(ph)) return `<div class="hostbar">${v.cur.introOpen ? `<button class="hot" id="g-more">${ic('play')}Más</button>` : `<button id="g-pp">${ic(a.playing?'pause':'play')}${a.playing?'Pausa':'Seguir'}</button>`}<button id="g-rs">${ic('redo')}Repetir</button>${ph==='place'?`<button id="g-swap">${ic('skip')}Otra</button>`:''}</div>`;
   return '';
 }
+/* líneas de texto con el resultado de la ronda (teléfono y TV) */
+function resultLines(v){
+  const cur = v.cur, r = cur.res, L = [], n = pid => pName(v, pid);
+  const why = pid => r.why[pid] && r.why[pid].length ? ' ('+r.why[pid].join(', ')+')' : '';
+  const shown = new Set();
+  const one = (pid, role) => {
+    shown.add(pid);
+    const got = r.got.includes(pid), ok = r.ok[pid];
+    if(r.traded && r.traded[pid]) return L.push(['ok', `${n(pid)} canjeó fichas por la carta${why(pid)}`]);
+    if(got) return L.push(['ok', role === 'chal' ? `${n(pid)} desafió bien y se roba la carta${why(pid)}` : cur.flash ? `${n(pid)} fue el más rápido y se la lleva${why(pid)}` : v.coop ? `${n(pid)} acertó: la carta va a la línea del equipo${why(pid)}` : `${n(pid)} acertó y se queda con la carta${why(pid)}`]);
+    if(ok == null) return L.push(['bad', `${n(pid)} no alcanzó a ubicarla${why(pid)}`]);
+    if(ok && r.miss[pid]) return L.push(['bad', `${n(pid)} la ubicó bien, pero ${r.miss[pid]}${why(pid)}`]);
+    if(ok && cur.flash) return L.push(['bad', `${n(pid)} acertó, pero alguien fue más rápido${why(pid)}`]);
+    L.push(['bad', role === 'chal' ? `${n(pid)} desafió y perdió su ficha${why(pid)}` : `${n(pid)} se equivocó${why(pid)}`]);
+  };
+  cur.placers.forEach(pid => one(pid, 'turn'));
+  (cur.chal||[]).forEach(x => one(x.pid, 'chal'));
+  Object.keys(r.why).forEach(pid => { if(!shown.has(pid)) L.push(['ok', n(pid) + ' gana' + why(pid).replace(/^ \(\+?/, ' ').replace(/\)$/, '')]); });
+  if(v.set.quiz || cur.placers.some(pid => (v.players.find(p=>p.pid===pid)||{}).lvl !== 'orig')) L.push(['info', `Era «${cur.answer.t}» de ${cur.answer.a}`]);
+  if(v.coop) L.push([cur.coopLose ? 'bad' : 'info', `Vidas del equipo: ${v.coop.lives}`]);
+  return L;
+}
+/* qué líneas mostrar en el revelado */
+function revealLines(v){
+  const cur = v.cur, s = cur.song, r = cur.res, out = [];
+  const lineFor = (p, title) => {
+    const tlNow = v.coop ? v.coop.tl : p.tl, prev = r.prevTl[p.pid] || tlNow, got = v.coop ? r.got.length > 0 : r.got.includes(p.pid);
+    if(got) return {title, av:v.coop ? '' : avHTML(p.name, v.players.indexOf(p)), tl:tlNow, o:{newId:s.id}};
+    const tags = {}, by = cur.turn ? (p.pid === cur.turn ? cur.turnSlot : null) : r.by[p.pid];
+    const i = correctSlot(prev, s.y);
+    if(by != null && by !== i) tags[by] = {txt:'La puso aquí', cls:'bad'}; tags[i] = {txt:'Iba aquí: '+s.y, cls:'good'};
+    return {title, av:v.coop ? '' : avHTML(p.name, v.players.indexOf(p)), tl:prev, o:{tags}};
+  };
+  if(v.coop){ const tp = v.players.find(p=>p.pid===cur.turn); if(tp) out.push(lineFor(tp, 'Línea del equipo')); return out; }
+  if(cur.turn){
+    const tp = v.players.find(p=>p.pid===cur.turn), win = r.got[0] ? v.players.find(p=>p.pid===r.got[0]) : null;
+    out.push(lineFor(win || tp, (win || tp).name)); return out;
+  }
+  v.players.filter(p=>p.plays).forEach(p => out.push(lineFor(p, p.name)));
+  return out;
+}
 function revealHTML(v){
-  const cur = v.cur, s = cur.song, r = cur.res, mode = v.set.mode;
-  const me = v.me || {}; let verdict = '';
-  if(me.plays){ const tried = r.ok[me.pid] != null, got = r.got.includes(me.pid);
-    verdict = got ? `<div class="verdict ok">${r.stolen ? '¡Robada!' : '¡Bien ahí!'}</div>` : tried ? `<div class="verdict bad">¡Nooo!</div>` : ''; }
+  const cur = v.cur, s = cur.song, r = cur.res, me = v.me || {};
+  let verdict = '';
+  if(v.coop){ verdict = r.got.length ? `<div class="verdict ok">¡Bien, equipo!</div>` : `<div class="verdict bad">¡Nooo!</div>`; }
+  else if(me.plays){ const tried = r.ok[me.pid] != null, got = r.got.includes(me.pid);
+    verdict = got ? `<div class="verdict ok">${r.stolen ? '¡Robada!' : cur.flash ? '¡El más rápido!' : '¡Bien ahí!'}</div>` : tried ? `<div class="verdict bad">${r.ok[me.pid] && r.miss[me.pid] ? '¡Casi!' : '¡Nooo!'}</div>` : ''; }
   let h = verdict + `<div class="reveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="y" data-odo="${s.y}">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
-  const lines = [];
-  if(mode === 'turnos'){
-    const tp = v.players.find(p=>p.pid===cur.turn);
-    if(r.got.includes(tp.pid)) lines.push(['ok', `${tp.name} acertó y se queda con la carta`]);
-    else lines.push(['bad', cur.turnSlot == null ? `${tp.name} no alcanzó a ubicarla` : `${tp.name} se equivocó`]);
-    cur.chal.forEach(x => lines.push([r.ok[x.pid]?'ok':'bad', r.ok[x.pid] ? `${pName(v,x.pid)} desafió bien y ${r.stolen && r.got.includes(x.pid) ? 'se roba la carta' : 'acertó'}` : `${pName(v,x.pid)} desafió y perdió su ficha`]));
-  } else {
-    v.players.filter(p=>p.plays).forEach(p => { const ok = r.ok[p.pid]; lines.push([ok?'ok':'bad', ok==null ? `${p.name} no la ubicó` : ok ? `${p.name} acertó` : `${p.name} se equivocó`]); });
-  }
-  if(cur.quiz){ const who = r.quizOk.map(pid=>pName(v,pid)); lines.push([who.length?'ok':'bad', who.length ? `Adivinaron el artista y ganan una ficha: ${who.join(', ')}` : `Nadie adivinó el artista (era ${cur.answer})`]); }
-  h += `<div class="res">${lines.map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':'close')}<span>${esc(t)}</span></div>`).join('')}</div>`;
-  if(cur.winners && cur.winners.length) h += `<div class="panel"><h3>${esc(cur.winners.map(pid=>pName(v,pid)).join(' y '))} llegó a la meta</h3></div>`;
-  // línea relevante: la mía si gané la carta o la jugué; si no, la del jugador del turno
-  const mine = v.players.find(p=>isMe(v,p.pid));
-  let showP = mode === 'turnos' ? v.players.find(p=>p.pid===cur.turn) : mine;
-  if(mine && r.got.includes(mine.pid)) showP = mine;
-  if(showP){
-    const got = r.got.includes(showP.pid), tags = {};
-    if(!got){ const prev = r.prevTl[showP.pid] || showP.tl; const by = mode==='turnos' ? cur.turnSlot : r.by[showP.pid];
-      if(by != null) tags[by] = {txt:'Aquí la pusiste'.replace('pusiste', isMe(v,showP.pid)?'pusiste':'puso'), cls:'bad'};
-      let i = 0; while(i < prev.length && prev[i].y <= s.y) i++; if(tags[i]) tags[i] = {txt:'Correcto: '+s.y, cls:'good'}; else tags[i] = {txt:'Iba aquí: '+s.y, cls:'good'};
-      h += `<div class="sec"><h3>${isMe(v,showP.pid)?'Tu línea':'Línea de '+esc(showP.name)}</h3>${tlHTML(prev, {tags})}</div>`;
-    } else h += `<div class="sec"><h3>${isMe(v,showP.pid)?'Tu línea':'Línea de '+esc(showP.name)}</h3>${tlHTML(showP.tl, {newId:s.id})}</div>`;
-  }
+  h += `<div class="res">${resultLines(v).map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':c==='bad'?'close':'music')}<span>${esc(t)}</span></div>`).join('')}</div>`;
+  if(cur.over && !v.coop) h += `<div class="panel"><h3>${esc(cur.winners.map(pid=>pName(v,pid)).join(' y '))} llegó a la meta</h3></div>`;
+  if(cur.coopWin) h += `<div class="panel"><h3>¡El equipo llegó a la meta!</h3></div>`;
+  if(cur.coopLose) h += `<div class="panel"><h3>Se acabaron las vidas del equipo</h3></div>`;
+  // mi línea si jugué la ronda; si no, la relevante
+  let lines = revealLines(v);
+  if(!v.coop && !cur.turn){ const mineL = lines.find(L => L.title === (v.me && v.me.name)); if(mineL) lines = [mineL]; else lines = lines.slice(0, 1); }
+  lines.forEach(L => { h += `<div class="sec"><h3>${L.title === (me.name) && !v.coop ? 'Tu línea' : esc(L.title === 'Línea del equipo' ? L.title : 'Línea de '+L.title)}</h3>${tlHTML(L.tl, L.o)}</div>`; });
   h += boardHTML(v);
   if(v.isHost) h += hostBarHTML(v);
   else h += `<p class="mut small" style="text-align:center">El anfitrión pasa a la siguiente canción.</p>`;
   return h;
 }
 function boardHTML(v){
+  if(v.coop) return `<div class="sec"><h3>Equipo</h3><div class="board"><div class="bp"><div style="flex:1"><div class="row" style="gap:8px"><span class="n">Línea del equipo</span>${livesHTML(v.coop.lives)}<span class="c" style="flex:0 0 auto">${v.coop.tl.length}/${v.set.goal}</span></div><div class="bar"><i style="width:${Math.min(100,v.coop.tl.length/v.set.goal*100)}%"></i></div></div></div></div></div>`;
   const goal = v.set.goal, turn = v.cur && v.cur.turn;
-  return `<div class="sec"><h3>Marcador</h3><div class="board">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="bp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span>${tokShort(p.tokens)}<span class="c" style="flex:0 0 auto">${p.tl.length}/${goal}</span></div><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div></div>`).join('')}</div></div>`;
+  return `<div class="sec"><h3>Marcador</h3><div class="board">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="bp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}${lvlTag(p)}</span>${tokShort(p.tokens)}<span class="c" style="flex:0 0 auto">${p.tl.length}/${goal}</span></div><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div></div>`).join('')}</div></div>`;
 }
 function endHTML(v){
-  const r = v.rank || [], w = r[0];
-  let h = `<div class="panel podium"><svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="w">${esc(w ? w.name : '—')}</div><p class="mut">${w ? `${w.n} cartas en la línea` : ''}</p></div>`;
-  h += `<div class="board">${r.map((p,i)=>`<div class="bp"><span class="c" style="width:24px">${i+1}</span>${avHTML(p.name, v.players.findIndex(x=>x.pid===p.pid))}<span class="n">${esc(p.name)}</span>${tokShort(p.tokens)}<span class="c">${p.n}</span></div>`).join('')}</div>`;
-  const mine = v.players.find(p=>isMe(v,p.pid));
-  if(mine && mine.tl.length) h += `<div class="sec"><h3>Tu línea de tiempo</h3>${tlHTML(mine.tl)}</div>`;
+  let h;
+  if(v.coopEnd){
+    h = `<div class="panel podium"><svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><div class="w">${v.coopEnd.win ? '¡Lo lograron!' : 'Se acabaron las vidas'}</div><p class="mut">${v.coopEnd.n} cartas en la línea del equipo</p></div>`;
+    h += `<div class="sec"><h3>Línea del equipo</h3>${tlHTML(v.coop.tl)}</div>`;
+  } else {
+    const r = v.rank || [], w = r[0];
+    h = `<div class="panel podium"><svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="w">${esc(w ? w.name : '—')}</div><p class="mut">${w ? `${w.n} cartas en la línea` : ''}</p></div>`;
+    h += `<div class="board">${r.map((p,i)=>`<div class="bp"><span class="c" style="width:24px">${i+1}</span>${avHTML(p.name, v.players.findIndex(x=>x.pid===p.pid))}<span class="n">${esc(p.name)}</span>${tokShort(p.tokens)}<span class="c">${p.n}</span></div>`).join('')}</div>`;
+    const mine = v.players.find(p=>isMe(v,p.pid));
+    if(mine && mine.tl.length) h += `<div class="sec"><h3>Tu línea de tiempo</h3>${tlHTML(mine.tl)}</div>`;
+  }
   if(v.isHost) h += `<div class="sticky"><button class="main" id="g-again">${ic('redo')}Otra partida con la misma sala</button></div>`;
   else h += `<p class="mut small" style="text-align:center">El anfitrión puede empezar otra partida.</p>`;
   return h;
@@ -861,11 +1048,20 @@ function bindGame(v){
   const on = (id, f) => { const e = $(id); if(e) e.onclick = f; };
   on('#g-exit', () => { if(H){ if(confirmExit()) hostClose(); } else leaveC(); });
   document.querySelectorAll('[data-slot]').forEach(e => e.onclick = () => { UI.sel = +e.dataset.slot; if(v.phase === 'place') send({t:'sel', slot:UI.sel}); render(v); vibrate(15); SFX.init(); SFX.tick(); });
-  on('#g-place', () => { if(UI.sel == null) return; send({t:'place', slot:UI.sel}); });
+  on('#g-place', () => { const sel = UI.sel ?? (v.cur && v.cur.tent); if(sel == null) return; const my = Object.assign({}, v.cur.my, UI.ans);
+    send({t:'place', slot:sel, a:my.a, ti:my.t, y:my.y, bet:my.bet}); });
   on('#g-chal', () => { if(UI.sel == null) return; send({t:'chal', slot:UI.sel}); UI.sel = null; });
   on('#g-pass', () => send({t:'pass'}));
   on('#g-skip', () => send({t:'skip'}));
-  document.querySelectorAll('[data-quiz]').forEach(e => e.onclick = () => send({t:'quiz', i:+e.dataset.quiz}));
+  on('#g-hint', () => send({t:'hint'}));
+  on('#g-trade', () => { if(confirm('¿Canjear 3 '+(v.coop?'vidas':'fichas')+' por esta carta?')) send({t:'trade'}); });
+  on('#g-more', () => send({t:'more'}));
+  document.querySelectorAll('[data-qa]').forEach(e => e.onclick = () => { const [k, i] = e.dataset.qa.split(':'); UI.ans[k] = +i; send(k === 'a' ? {t:'sel', a:+i} : {t:'sel', ti:+i}); render(v); vibrate(10); });
+  document.querySelectorAll('[data-bet]').forEach(e => e.onclick = () => { UI.ans.bet = +e.dataset.bet; send({t:'sel', bet:+e.dataset.bet}); render(v); });
+  const yr = $('#yrange'), yo = $('#yout');
+  const setY = y => { y = Math.max(1950, Math.min(2026, y)); UI.ans.y = y; if(yo) yo.textContent = y; if(yr) yr.value = y; };
+  if(yr){ yr.oninput = () => setY(+yr.value); yr.onchange = () => send({t:'sel', y:UI.ans.y}); }
+  document.querySelectorAll('[data-ystep]').forEach(b => b.onclick = () => { setY((UI.ans.y ?? (v.cur.my && v.cur.my.y) ?? 1990) + +b.dataset.ystep); send({t:'sel', y:UI.ans.y}); });
   if(!H) return;
   on('#g-start', () => { SFX.init(); AU.unlock(); hAct(HOST, {t:'start'}); });
   on('#g-next', () => hAct(HOST, {t:'next'}));
@@ -876,12 +1072,14 @@ function bindGame(v){
   on('#g-pp', async () => { try{ await AU.toggle(); }catch(e){ toast(e.message); } push(); });
   on('#g-rs', async () => { try{ await AU.restart(); }catch(e){ toast(e.message); } push(); });
   on('#g-toset', () => { openSettings(); });
+  const th = $('#g-theme'); if(th) th.onchange = () => hAct(HOST, {t:'theme', th:th.value});
+  document.querySelectorAll('[data-lvl]').forEach(b => b.onclick = () => hAct(HOST, {t:'lvl', pid:b.dataset.lvl}));
   on('#g-share', () => { const url = location.origin + location.pathname + '?sala=' + H.code;
     if(navigator.share) navigator.share({title:'Rebobina', text:'Únete a mi sala de Rebobina con el código '+H.code, url}).catch(()=>{});
     else { navigator.clipboard && navigator.clipboard.writeText(url); toast('Enlace copiado'); } });
   on('#g-devs', loadDevices);
   const dev = $('#g-dev'); if(dev) dev.onchange = () => { H.set.dev = dev.value || null; H.set.devName = dev.selectedOptions[0].textContent; LS.set('set', H.set); };
-  document.querySelectorAll('[data-set] button').forEach(b => b.onclick = () => { H.set[b.parentNode.dataset.set] = b.dataset.v; if(H.set.audio==='spotify' && !H.devs && SP.tok) loadDevices(); LS.set('set', H.set); push(); });
+  document.querySelectorAll('[data-set] button').forEach(b => b.onclick = () => { H.set[b.parentNode.dataset.set] = b.dataset.v; if(H.set.mode === 'coop' && !(H.set.tokens >= 1)) H.set.tokens = 3; if(H.set.audio==='spotify' && !H.devs && SP.tok) loadDevices(); LS.set('set', H.set); push(); });
   document.querySelectorAll('[data-num]').forEach(s => s.onchange = () => { H.set[s.dataset.num] = +s.value; if(H.set.from > H.set.to){ if(s.dataset.num==='from') H.set.to = H.set.from; else H.set.from = H.set.to; } LS.set('set', H.set); push(); });
   document.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => { H.set[b.dataset.tog] = !H.set[b.dataset.tog]; LS.set('set', H.set); push(); });
   document.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { H.set.src[b.dataset.src] = !H.set.src[b.dataset.src]; LS.set('set', H.set); push(); });
