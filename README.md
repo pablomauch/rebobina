@@ -1,4 +1,4 @@
-# Rebobina · v1.3.0
+# Rebobina · v1.4.0
 
 Juego musical para jugar en grupo: suena una canción y cada jugador la ubica, según su año, en su propia línea de tiempo. Gana quien junte primero las cartas de la meta.
 
@@ -8,7 +8,7 @@ Juego musical para jugar en grupo: suena una canción y cada jugador la ubica, s
 - **Niveles por jugador:** Original, Pro (artista y título obligatorios, 5 fichas) y Expert (además el año exacto, 3 fichas). Los asigna el anfitrión.
 - **Desafíos que activa el anfitrión:** artista y título (bonus), año exacto, doble o nada, pista pagada, canje de 3 fichas, adivina la intro, ronda relámpago cada N rondas y rondas temáticas en vivo.
 - **Música:** Spotify Premium (canciones completas, en la app de Spotify o un parlante) o clips de 30 s sin cuenta (iTunes, con Deezer de respaldo).
-- **Mazos:** banco propio de 361 canciones con año original (49 chilenas, 124 latinas, 188 internacionales) + playlists de Spotify importadas + mazos escritos a mano. Al importar, el año se corrige con MusicBrainz (Spotify suele mostrar el año del remaster).
+- **Mazos:** banco propio de 974 canciones con año original (70 chilenas, 327 latinas, 577 internacionales) + playlists de Spotify importadas + mazos escritos a mano. Al importar, el año se corrige con MusicBrainz (Spotify suele mostrar el año del remaster).
 - **Sin repetir:** cada teléfono guarda qué canciones ya sonaron y lo comparte con la sala.
 
 ## Instalar
