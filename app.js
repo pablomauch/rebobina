@@ -2,7 +2,7 @@
    Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -1438,10 +1438,14 @@ async function runIntro(){
   $('#in-skip').onclick = finish;
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){ finish(); return; }
   IS.start();
-  if(await hasIntroVideo()){
+  if(innerWidth <= innerHeight && await hasIntroVideo()){
     const v = document.createElement('video'); v.src = 'assets/intro.mp4'; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; st.appendChild(v);
-    let out = false; const go = () => { if(out) return; out = true; outro(st, finish); };
-    v.onended = go; setTimeout(go, 6500); v.play().catch(go);
+    // la intro dura lo que dura el video: el logotipo aparece sobre el final y se cierra al terminar
+    let logo = false; const showLogo = () => { if(logo) return; logo = true; logoIn(st); };
+    v.ontimeupdate = () => { if(v.duration && v.currentTime > v.duration - 2.6) showLogo(); };
+    v.onended = () => { showLogo(); setTimeout(finish, 350); };
+    setTimeout(() => { showLogo(); setTimeout(finish, 900); }, 11000);
+    v.play().catch(() => { v.remove(); codeIntro(st, () => outro(st, finish)); });
     return;
   }
   codeIntro(st, () => outro(st, finish));
@@ -1469,6 +1473,10 @@ function codeIntro(st, next){
   setTimeout(next, 3050);
 }
 /* cierre (también encima del video): cartas que se despliegan en abanico y el logotipo */
+function logoIn(st, delay=0){
+  const lg = document.createElement('div'); lg.className = 'logo'; lg.innerHTML = '<div class="wordmark">Rebobina<span class="dot">.</span></div><p>La línea del tiempo de la música</p>'; st.appendChild(lg);
+  anim(lg, [{opacity:0, transform:'translateY(18px)', filter:'blur(6px)'}, {opacity:1, transform:'none', filter:'blur(0)'}], {duration:900, delay});
+}
 function outro(st, finish){
   const fan = document.createElement('div'); fan.className = 'fan'; st.appendChild(fan);
   const picks = [1969, 1984, 1999, 2011, 2024].map(y => BANK.filter(s => s.y === y)[0] || shuffle(BANK)[0]);
@@ -1476,8 +1484,7 @@ function outro(st, finish){
     const a = (i-2)*11, w = Math.min(innerWidth*.56, 330);
     anim(card, [{transform:`translate(-50%,60vh) rotate(${a*2}deg)`, opacity:0}, {transform:`translate(calc(-50% + ${(i-2)*w*.2}px), ${Math.abs(i-2)*10}px) rotate(${a}deg)`, opacity:1}],
       {duration:900, delay:i*110, easing:'cubic-bezier(.2,.9,.25,1.05)'}); });
-  const lg = document.createElement('div'); lg.className = 'logo'; lg.innerHTML = '<div class="wordmark">Rebobina<span class="dot">.</span></div><p>La línea del tiempo de la música</p>'; st.appendChild(lg);
-  anim(lg, [{opacity:0, transform:'translateY(18px)', filter:'blur(6px)'}, {opacity:1, transform:'none', filter:'blur(0)'}], {duration:900, delay:700});
+  logoIn(st, 700);
   setTimeout(finish, 2600);
 }
 function dealHome(){

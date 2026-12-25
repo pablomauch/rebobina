@@ -35,5 +35,5 @@ Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`.
 
 ## Novedades v2.0.0
 - Diseño "objetos reales": mesa de nogal, tocadiscos, vinilos, cartas de cartón y fichas metálicas.
-- Pantalla de entrada (toca para entrar) e intro animada de unos 5 segundos. Si existe `assets/intro.mp4`, se usa ese video.
+- Pantalla de entrada (toca para entrar) e intro animada de unos 5 segundos. En pantallas verticales se usa el video `assets/intro.mp4` (la intro dura lo que dura el video); en TV y PC, la intro animada con las fotos.
 - En Ajustes, desliza hacia abajo (o toca "Buscar actualización") para instalar una versión nueva.
