@@ -2,7 +2,7 @@
    Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '2.3.0';
+const VERSION = '2.3.1';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -23,7 +23,7 @@ function toast(m, ms){ const t = $('#toast'); t.textContent = m; t.classList.add
 const IC = {
   back:'<path d="M15 5l-7 7 7 7"/>', close:'<path d="M6 6l12 12M18 6L6 18"/>', plus:'<path d="M12 5v14M5 12h14"/>',
   play:'<path d="M8 5.5v13l11-6.5z"/>', pause:'<path d="M8 5v14M16 5v14"/>', redo:'<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/>',
-  skip:'<path d="M6 5.5v13l9-6.5z"/><path d="M18 5v14"/>', next:'<path d="M5 12h13M13 6l6 6-6 6"/>', check:'<path d="M5 12.5l4.5 4.5L19 7"/>',
+  skip:'<path d="M6 5.5v13l9-6.5z"/><path d="M18 5v14"/>', clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', card:'<rect x="6" y="3.5" width="12" height="17" rx="2" transform="rotate(-12 12 12)"/><path d="M9 8.5h4" transform="rotate(-12 12 12)"/>', next:'<path d="M5 12h13M13 6l6 6-6 6"/>', check:'<path d="M5 12.5l4.5 4.5L19 7"/>',
   join:'<path d="M14 4h5v16h-5"/><path d="M4 12h11M11 8l4 4-4 4"/>', decks:'<rect x="4" y="7" width="16" height="13" rx="2"/><path d="M7 4h10"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
   help:'<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 17h.01"/>',
@@ -590,6 +590,17 @@ function hReveal(){
   if(set.quiz) playing().forEach(p => { if((p.lvl||'orig') !== 'orig' && !coop) return; const a = c.ans[p.pid]; if(!a) return;
     const j = J[p.pid] || judge(p, tlOf(p), null);
     if(j.artOk && j.titOk){ res.quizOk.push(p.pid); if(!coop || p.pid === c.turn) give(p, 1, 'por artista y título'); } });
+  // detalle de cada jugador: lugar, artista, título y año (para el resumen de la ronda)
+  res.det = {};
+  const askAT = p => set.quiz || ((p.lvl||'orig') !== 'orig' && !coop), askY = p => set.year || (p.lvl||'orig') === 'exp';
+  const detOf = (p, j, role) => { const a = c.ans[p.pid] || {};
+    return {role, pl: j == null ? null : res.got.includes(p.pid) ? 'win' : res.passed[p.pid] ? 'pass' : res.ok[p.pid] == null ? 'none' : j.placeOk ? (j.miss ? 'miss' : 'ok') : 'bad',
+      a: askAT(p) ? (a.a == null ? null : j && j.artOk || (!j && c.opts.a[a.a] === s.a) ? 1 : 0) : undefined,
+      t: askAT(p) ? (a.t == null ? null : j && j.titOk || (!j && c.opts.t[a.t] === s.t) ? 1 : 0) : undefined,
+      y: askY(p) ? (a.y == null ? null : a.y === s.y ? 2 : Math.abs(a.y - s.y) <= 2 ? 1 : 0) : undefined, at:c.at[p.pid]||null}; };
+  ps.forEach(p => { res.det[p.pid] = detOf(p, J[p.pid], 'turn'); });
+  (c.chal||[]).forEach(x => { const q = H.players.find(y=>y.pid===x.pid); res.det[x.pid] = detOf(q, J[x.pid], 'chal'); });
+  if(!coop) playing().forEach(p => { if(!res.det[p.pid] && c.ans[p.pid]) res.det[p.pid] = detOf(p, null, 'quiz'); });
   c.res = res; c.art = AU.art; H.phase = 'reveal';
   if(c.introOpen){ c.introOpen = false; AU.resume().catch(()=>{}); }
   if(coop){ c.coopWin = H.coop.tl.length >= set.goal; c.coopLose = H.coop.lives <= 0; c.over = c.coopWin || c.coopLose; c.winners = []; }
@@ -653,7 +664,7 @@ function viewFor(pid){
       chal:c.chal.map(x=>({pid:x.pid, slot:x.slot})), passed:!!c.passed[pid]};
     if(c.turn && ph !== 'place') cv.turnSlot = c.by[c.turn];
     if(ph === 'reveal'){ cv.song = Object.assign(pubCard(c.song), {art:c.art});
-      const r = c.res; cv.res = {sc:r.sc, tieFast:!!r.tieFast, ok:r.ok, card:r.card, got:r.got, why:r.why, miss:r.miss, quizOk:r.quizOk, stolen:!!r.stolen, race:!!r.race, passed:r.passed||{}, by:c.by, traded:c.trade, prevTl:Object.fromEntries(Object.entries(r.prevTl).map(([k,t])=>[k,t.map(pubCard)]))};
+      const r = c.res; cv.res = {sc:r.sc, tieFast:!!r.tieFast, ok:r.ok, card:r.card, got:r.got, why:r.why, miss:r.miss, quizOk:r.quizOk, stolen:!!r.stolen, race:!!r.race, passed:r.passed||{}, det:r.det||null, by:c.by, traded:c.trade, prevTl:Object.fromEntries(Object.entries(r.prevTl).map(([k,t])=>[k,t.map(pubCard)]))};
       cv.answer = {a:c.song.a, t:c.song.t}; cv.winners = c.winners; cv.over = !!c.over; cv.coopWin = !!c.coopWin; cv.coopLose = !!c.coopLose; }
   }
   if(ph === 'end'){ v.rank = H.rank; v.coopEnd = H.coop ? {win:H.coop.tl.length >= set.goal, n:H.coop.tl.length} : null; }
@@ -860,7 +871,7 @@ function tvHTML(v){
       main += `<div class="tvres">${ptsCardLine(v)}</div>` + ptsTableHTML(v).replace('class="scoretab"', 'class="scoretab tv"');
       const w = r.got[0] && v.players.find(p=>p.pid===r.got[0]); if(w) main += `<div class="tvline"><h3>${avHTML(w.name, v.players.indexOf(w))}${esc(w.name)}</h3>${tlRowHTML(w.tl, {newId:s.id})}</div>`;
     } else {
-    main += `<div class="res tvres">${resultLines(v).map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':c==='bad'?'close':'music')}<span>${esc(t)}</span></div>`).join('')}</div>`;
+    main += resultRowsHTML(v, true) || `<div class="res tvres">${resultLines(v).map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':c==='bad'?'close':'music')}<span>${esc(t)}</span></div>`).join('')}</div>`;
     revealLines(v).forEach(L => { main += `<div class="tvline"><h3>${L.av}${esc(L.title)}</h3>${tlRowHTML(L.tl, L.o)}</div>`; });
     }
   } else if(tp){
@@ -1079,6 +1090,28 @@ function resultLines(v){
   if(v.coop) L.push([cur.coopLose ? 'bad' : 'info', `Vidas del equipo: ${v.coop.lives}`]);
   return L;
 }
+/* resumen de la ronda jugador por jugador: qué acertó, qué no y quién se lleva la carta */
+function resultRowsHTML(v, tv){
+  const cur = v.cur, r = cur.res;
+  if(!r.det || v.coop) return '';
+  const OUT = {win:['win','card', r.stolen ? 'Se roba la carta' : 'Se lleva la carta'], ok:['slow','clock','Bien, pero más lento'], miss:['slow','check','Bien ubicada, pero no basta'],
+    bad:['bad','close','Mal ubicada'], none:['none','clock','No alcanzó'], pass:['none','skip','No la ubicó']};
+  const rows = Object.entries(r.det).map(([pid, d]) => ({pid, d, name:pName(v, pid), i:v.players.findIndex(p=>p.pid===pid)}));
+  const rank = d => ({win:0, ok:1, miss:2, bad:3, none:4, pass:4})[d.pl] ?? 5;
+  rows.sort((a,b) => rank(a.d) - rank(b.d) || (a.d.at||9e15) - (b.d.at||9e15));
+  const mk = (lbl, x, near) => x === undefined ? '' : `<span class="mk ${x == null ? 'na' : x === 2 || x === 1 && !near ? 'y' : x === 1 ? 'm' : 'n'}">${x == null ? '<i>—</i>' : x === 0 ? ic('close') : x === 1 && near ? '<i>±2</i>' : ic('check')}${lbl}</span>`;
+  const plMk = d => d.pl == null ? '' : mk(d.role === 'chal' ? 'Desafío' : 'Lugar', ['win','ok','miss'].includes(d.pl) ? 1 : d.pl === 'bad' ? 0 : null);
+  const out = d => { if(d.pl == null) return `<span class="out none">Solo respondió</span>`; if(d.role === 'chal' && d.pl === 'bad') return `<span class="out bad">${ic('close')}Desafió y perdió una ficha</span>`;
+    if(r.traded && r.traded[d.pid]) return `<span class="out win">${ic('card')}Canjeó fichas</span>`;
+    const o = OUT[d.pl] || OUT.none; let t = o[2];
+    if(d.pl === 'miss' && r.miss[d.pid]) t = 'Bien ubicada, pero ' + r.miss[d.pid];
+    return `<span class="out ${o[0]}">${ic(o[1])}${esc(t)}</span>`; };
+  const gain = pid => r.why[pid] && r.why[pid].length ? `<p class="gain">${esc(r.why[pid].join(' · '))}</p>` : '';
+  return `<div class="rrows ${tv?'tv':''}">${rows.map(({pid, d, name, i}) => `<div class="rr ${d.pl==='win'?'win':''}">
+    <div class="top">${avHTML(name, i)}<b>${esc(name)}${isMe(v,pid)&&!tv?' (tú)':''}</b>${out(Object.assign({pid}, d))}</div>
+    <div class="mks">${plMk(d)}${mk('Artista', d.a)}${mk('Título', d.t)}${mk('Año', d.y, true)}</div>${gain(pid)}</div>`).join('')}
+    <div class="info">${ic('music')}<span>Era «${esc(cur.answer.t)}» de ${esc(cur.answer.a)}</span></div></div>`;
+}
 /* qué líneas mostrar en el revelado */
 function revealLines(v){
   const cur = v.cur, s = cur.song, r = cur.res, out = [];
@@ -1130,7 +1163,8 @@ function revealHTML(v){
   else if(me.plays){ const tried = r.ok[me.pid] != null, got = r.got.includes(me.pid);
     verdict = got ? `<div class="verdict ok">${r.stolen ? '¡Robada!' : cur.flash ? '¡El más rápido!' : '¡Bien ahí!'}</div>` : tried ? `<div class="verdict bad">${r.ok[me.pid] && r.miss[me.pid] ? '¡Casi!' : r.ok[me.pid] && r.race ? '¡Te ganaron!' : '¡Nooo!'}</div>` : ''; }
   let h = verdict + `<div class="reveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="y" data-odo="${s.y}">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
-  h += `<div class="res">${resultLines(v).map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':c==='bad'?'close':'music')}<span>${esc(t)}</span></div>`).join('')}</div>`;
+  const rows = resultRowsHTML(v);
+  h += rows || `<div class="res">${resultLines(v).map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':c==='bad'?'close':'music')}<span>${esc(t)}</span></div>`).join('')}</div>`;
   if(cur.over && !v.coop) h += `<div class="panel"><h3>${esc(cur.winners.map(pid=>pName(v,pid)).join(' y '))} llegó a la meta</h3></div>`;
   if(cur.coopWin) h += `<div class="panel"><h3>¡El equipo llegó a la meta!</h3></div>`;
   if(cur.coopLose) h += `<div class="panel"><h3>Se acabaron las vidas del equipo</h3></div>`;

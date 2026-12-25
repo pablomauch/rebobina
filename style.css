@@ -413,3 +413,28 @@ body.tvmode #app{max-width:none;padding:22px 34px}
 /* el encabezado con el tiempo queda fijo arriba al bajar por la pantalla */
 .status{position:sticky;top:calc(env(safe-area-inset-top) + 6px);z-index:30}
 .status:not(.mine):not(.flash){background:rgba(30,17,10,.9)}
+/* resumen de la ronda por jugador */
+.rrows{display:flex;flex-direction:column;gap:8px}
+.rr{background:rgba(30,17,10,.82);border:1px solid var(--line);border-radius:16px;padding:11px 13px}
+.rr.win{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset,0 8px 22px rgba(0,0,0,.35);background:linear-gradient(120deg,rgba(210,171,85,.2),rgba(30,17,10,.86) 60%)}
+.rr .top{display:flex;align-items:center;gap:10px}
+.rr .top .av{--sz:30px;width:30px;height:30px;font-size:15px}
+.rr .top b{font-weight:700;font-size:16px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rr .out{display:inline-flex;align-items:center;gap:5px;font-size:13.5px;font-weight:650;text-align:right}
+.rr .out svg{width:17px;height:17px;flex:0 0 auto}
+.rr .out.win{color:var(--gold)}.rr .out.slow{color:#e9c27a}.rr .out.bad{color:#f08a73}.rr .out.none{color:var(--mut)}
+.rr .mks{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0 0 40px}
+.rr .mk{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:650;padding:3px 9px 3px 6px;border-radius:999px;border:1px solid var(--line)}
+.rr .mk svg{width:14px;height:14px}
+.rr .mk.y{color:#9fe0b4;border-color:rgba(120,200,150,.4);background:rgba(90,170,120,.12)}
+.rr .mk.n{color:#f2a08c;border-color:rgba(230,120,95,.4);background:rgba(220,90,60,.12)}
+.rr .mk.m{color:#e9c27a;border-color:rgba(220,180,100,.4);background:rgba(210,170,85,.12)}
+.rr .mk.na{color:var(--mut)}
+.rr .gain{font-size:12.5px;color:var(--gold);margin:7px 0 0 40px}
+.rrows .info{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;padding:4px 4px 0}
+.rrows .info svg{width:18px;height:18px;color:var(--gold);flex:0 0 auto}
+.rrows.tv{gap:6px}.rrows.tv .rr{padding:8px 12px}.rrows.tv .mks{margin-top:6px}
+.rr .mk i{font-style:normal;font-weight:800}
+.rrows.tv .rr .top b{font-size:clamp(16px,1.5vw,24px)}.rrows.tv .rr .out{font-size:clamp(14px,1.25vw,20px)}
+.rrows.tv .rr .mk{font-size:clamp(12px,1.05vw,17px)}.rrows.tv .rr .top .av{width:clamp(30px,2.4vw,40px);height:clamp(30px,2.4vw,40px)}
+.rrows.tv .info{font-size:clamp(14px,1.2vw,19px)}
