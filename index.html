@@ -404,6 +404,29 @@ input[type=range]{width:100%;accent-color:var(--sun);height:32px}
 .status.flash .who p{color:var(--ink);opacity:.8}
 .res .info svg{color:var(--sky)}
 .res .info{color:var(--cream)}
+/* ---------- modo por puntos ---------- */
+.ptab{width:100%;border-collapse:collapse;font-size:14px}
+.ptab th{font-size:12.5px;color:var(--mut);font-weight:600;text-align:right;padding:4px 6px}
+.ptab td{padding:6px;border-top:1px solid var(--line)}
+.ptab td.p,.ptab td.n{text-align:right;font-family:var(--num);font-size:18px;white-space:nowrap}
+.ptab td.p{color:var(--mint)}.ptab td.n{color:var(--bad)}
+.scoretab{display:flex;flex-direction:column;gap:6px}
+.scoretab .sr{display:grid;grid-template-columns:minmax(0,1.7fr) repeat(4,minmax(0,.62fr)) minmax(0,.7fr) minmax(0,.7fr);align-items:center;gap:4px;padding:8px 10px;border-radius:14px;background:rgba(255,255,255,.04);border:2px solid var(--line);text-align:center;animation:enter .5s var(--bounce) both}
+.scoretab .sr.head{background:none;border:0;padding:0 10px;font-size:11.5px;color:var(--mut);font-weight:700;animation:none}
+.scoretab .sr.win{border-color:var(--sun);background:rgba(255,210,63,.1)}
+.scoretab .nm{display:flex;align-items:center;gap:6px;text-align:left;min-width:0}
+.scoretab .nm b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.scoretab .nm .av{width:28px;height:28px;flex-basis:28px;font-size:13px}
+.scoretab .crown{width:18px;height:18px;color:var(--sun);flex:0 0 auto}
+.scoretab .p,.scoretab .n,.scoretab .z,.scoretab .rd,.scoretab .tt{font-family:var(--num);font-size:19px}
+.scoretab .p{color:var(--mint)}.scoretab .n{color:var(--bad)}.scoretab .z{color:var(--mut);opacity:.6}
+.scoretab .tt{color:var(--sun)}
+.scoretab.tv .sr{padding:12px 16px}.scoretab.tv .p,.scoretab.tv .n,.scoretab.tv .z,.scoretab.tv .rd,.scoretab.tv .tt{font-size:30px}.scoretab.tv .nm b{font-size:20px}.scoretab.tv .sr.head{font-size:15px}
+.bp .cards{font-size:12.5px;color:var(--mut);font-weight:600;white-space:nowrap}
+.bp .c small{font-family:var(--text);font-size:12px;opacity:.7}
+.tvpts .bp{padding:12px 14px}.tvpts .c{font-size:28px}
+.mysum{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}
+.mysum span{color:var(--mut)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}#turnfx{display:none!important}.reveal-on-scroll{opacity:1;transform:none}}
 @media (min-width:760px){.modes{grid-template-columns:1fr 1fr 1fr}#app.wide{max-width:1000px}.wide .hero{flex-direction:row;text-align:left;gap:50px}.wide .hero .txt{align-items:flex-start}.wide .deck{width:380px;height:380px}.wide .deck .vinyl{--sz:360px}}
 </style>

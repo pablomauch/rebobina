@@ -2,7 +2,7 @@
    Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -269,7 +269,7 @@ const myPid = () => { const tp = TEST_BC && new URLSearchParams(location.search)
 /* ====================== ANFITRIÓN ====================== */
 const HOST = 'host';
 let H = null;
-const DEF_SET = {mode:'turnos', goal:10, secs:45, tokens:2, quiz:true, year:false, bet:false, hint:false, trade:false, intro:false, flash:0, audio:'clip', startAt:'inicio', src:{c:true,l:true,i:true}, pls:[], from:1950, to:2020, dev:null, devName:''};
+const DEF_SET = {mode:'turnos', goal:10, secs:45, tokens:2, quiz:true, year:false, bet:false, hint:false, trade:false, intro:false, flash:0, songs:15, audio:'clip', startAt:'inicio', src:{c:true,l:true,i:true}, pls:[], from:1950, to:2020, dev:null, devName:''};
 function hostCreate(){
   const name = ($('#c-name').value||'').trim() || 'Anfitrión'; LS.set('name', name);
   const set = Object.assign({}, DEF_SET, LS.get('set', {}));
@@ -337,14 +337,16 @@ const TOK_CAP = 5;
 const THEMES = {c:'Ronda chilena', l:'Ronda latina', i:'Ronda internacional', d1950:'Solo los 50', d1960:'Solo los 60', d1970:'Solo los 70', d1980:'Solo los 80', d1990:'Solo los 90', d2000:'Solo los 2000', d2010:'Solo los 2010', d2020:'Solo los 2020'};
 const themeOk = (th, s) => th[0] === 'd' ? Math.floor(s.y/10)*10 === +th.slice(1) : s.o === th;
 const isCoop = () => H.set.mode === 'coop';
+const isPts = () => H.set.mode === 'puntos';
+const PTS = {place:2, a:1, t:1, y:2, near:1, card:1};
 const tlOf = p => isCoop() ? H.coop.tl : p.tl;
 function hStart(){
   const ps = H.players.filter(p => p.online && !p.tv && (p.pid !== HOST || H.hostPlays));
   if(!ps.length){ toast('Todavía no hay jugadores'); return; }
-  H.players.forEach(p => { p.spec = !ps.includes(p); p.tl = []; p.lvl = p.lvl || 'orig';
+  H.players.forEach(p => { p.spec = !ps.includes(p); p.tl = []; p.pts = 0; p.cards = 0; p.lvl = isPts() ? 'orig' : (p.lvl || 'orig');
     p.tokens = p.lvl === 'pro' ? 5 : p.lvl === 'exp' ? 3 : H.set.tokens; });
   H.deck = buildDeck(); H.nextSong = null; H.nextTheme = null;
-  const need = (isCoop() ? 1 : ps.length) * (H.set.goal + 4);
+  const need = isPts() ? H.set.songs + ps.length + 2 : (isCoop() ? 1 : ps.length) * (H.set.goal + 4);
   if(H.deck.length < ps.length + 5){ toast('El mazo tiene muy pocas canciones para estos filtros'); return; }
   if(H.deck.length < need) toast(`Ojo: el mazo tiene ${H.deck.length} canciones; puede acabarse antes de la meta`, 4000);
   if(isCoop()){ H.coop = {tl:[H.deck.shift()], lives:H.set.tokens || 3}; hMarkSeen([H.coop.tl[0].id]); }
@@ -371,6 +373,7 @@ async function hNextSong(sameTurn, tries){
   const song = drawFor(theme);
   if(!song){ toast('Se acabó el mazo'); return hEnd(); }
   H.k++;
+  if(!sameTurn && isPts() && H.round >= H.set.songs){ H.deck.unshift(song); return hEnd(); }
   if(!sameTurn) H.round++;
   const mode = H.set.mode;
   const flash = !sameTurn ? (mode === 'turnos' && H.set.flash > 0 && H.round % H.set.flash === 0) : !!(H.cur && H.cur.flash);
@@ -437,15 +440,19 @@ function hAct(pid, m){
   switch(m.t){
     case 'sel': {   // elección provisoria: lugar, respuestas, año y apuesta
       if(!c || !plays(p) || !['place','challenge'].includes(H.phase)) return;
+      if(isPts() && (H.phase !== 'place' || c.by[pid] !== undefined)) return;
       if(m.slot != null && placing){ const slot = m.slot|0; if(slot >= 0 && slot <= tlOf(p).length) c.tent[pid] = slot; }
       const a = c.ans[pid] = c.ans[pid] || {};
-      if(m.a != null) a.a = m.a|0; if(m.ti != null) a.t = m.ti|0; if(m.y != null) a.y = m.y|0;
+      const setOrClear = (k, x) => { if(x == null) return; if((x|0) < 0) delete a[k]; else a[k] = x|0; };
+      setOrClear('a', m.a); setOrClear('t', m.ti); setOrClear('y', m.y);
+      if(m.slot === -1 && placing) delete c.tent[pid];
       if(m.bet != null && placing && H.set.bet && !isCoop()) c.bet[pid] = Math.max(0, Math.min(3, m.bet|0, p.tokens));
       return;
     }
     case 'place': {
       if(!placing) return;
-      const slot = m.slot|0; if(slot < 0 || slot > tlOf(p).length) return;
+      const slot = m.slot == null || m.slot < 0 ? null : m.slot|0;
+      if(slot == null ? !isPts() : slot > tlOf(p).length) return;
       hAct(pid, Object.assign({}, m, {t:'sel'}));
       c.by[pid] = slot; c.at[pid] = Date.now(); if(c.introOpen) c.introBy[pid] = true;
       if(c.turn) return isCoop() ? hReveal() : hAfterPlace();
@@ -531,6 +538,7 @@ function hReveal(){
   const note = (pid, t) => (res.why[pid] = res.why[pid] || []).push(t);
   const give = (p, n, why) => { if(!n) return; if(coop){ const b = H.coop.lives; H.coop.lives = Math.max(0, Math.min(TOK_CAP, b + n)); n = H.coop.lives - b; } else { const b = p.tokens; p.tokens = Math.max(0, Math.min(TOK_CAP, b + n)); n = p.tokens - b; } if(n){ res.delta[p.pid] = (res.delta[p.pid]||0) + n; note(p.pid, (n>0?'+':'')+n+' '+(coop?(Math.abs(n)===1?'vida':'vidas'):(Math.abs(n)===1?'ficha':'fichas'))+' '+why); } };
   res.prevTl = {}; playing().forEach(p => { res.prevTl[p.pid] = tlOf(p).slice(); });
+  if(isPts()) return hRevealPts(res);
   const J = {};
   const ps = placers();
   ps.forEach(p => { J[p.pid] = judge(p, tlOf(p), c.by[p.pid], {traded:c.trade[p.pid]}); res.ok[p.pid] = c.by[p.pid] == null ? null : J[p.pid].placeOk; res.card[p.pid] = J[p.pid].card; if(J[p.pid].miss) res.miss[p.pid] = J[p.pid].miss; });
@@ -569,9 +577,39 @@ function hReveal(){
   H.players.forEach(p => { if(!plays(p)) return; const good = coop ? res.got.length > 0 : res.got.includes(p.pid); const tried = coop || res.ok[p.pid] != null;
     if(p.pid === HOST){ if(good) SFX.ok(); else if(tried) SFX.bad(); } else if(p.conn) p.conn.send({t:'fx', s: good ? 'ok' : tried ? 'bad' : null}); });
 }
+/* modo Por puntos: cada categoría suma o resta lo mismo; la carta es para el mejor de la ronda */
+function hRevealPts(res){
+  const c = H.cur, s = c.song, ps = placers();
+  res.sc = {};
+  ps.forEach(p => {
+    const a = c.ans[p.pid] || {}, slot = c.by[p.pid], tl = tlOf(p);
+    const sc = {place:null, a:null, t:null, y:null, card:0, intro:0};
+    if(slot != null) sc.place = okSlot(tl, slot, s.y) ? PTS.place : -PTS.place;
+    if(a.a != null) sc.a = c.opts.a[a.a] === s.a ? PTS.a : -PTS.a;
+    if(a.t != null) sc.t = c.opts.t[a.t] === s.t ? PTS.t : -PTS.t;
+    if(a.y != null) sc.y = a.y === s.y ? PTS.y : Math.abs(a.y - s.y) <= 2 ? PTS.near : -PTS.y;
+    if(H.set.intro && c.introBy[p.pid] && sc.place > 0) sc.intro = 1;
+    sc.round = (sc.place||0) + (sc.a||0) + (sc.t||0) + (sc.y||0) + sc.intro;
+    sc.at = c.at[p.pid] || 9e15;
+    res.sc[p.pid] = sc; res.ok[p.pid] = slot == null ? null : sc.place > 0;
+  });
+  // la carta: más puntos en la ronda (y más de 0); empate, el que confirmó primero
+  const best = ps.filter(p => res.sc[p.pid].round > 0).sort((x,y) => res.sc[y.pid].round - res.sc[x.pid].round || res.sc[x.pid].at - res.sc[y.pid].at)[0];
+  if(best){ res.got.push(best.pid); res.sc[best.pid].card = PTS.card; res.sc[best.pid].round += PTS.card; insertSorted(best.tl, s); best.cards = (best.cards||0) + 1;
+    const tie = ps.filter(p => p !== best && res.sc[p.pid].round === res.sc[best.pid].round - PTS.card);
+    if(tie.length) res.tieFast = true; }
+  ps.forEach(p => { const before = p.pts||0; p.pts = Math.max(0, before + res.sc[p.pid].round); res.sc[p.pid].total = p.pts; });
+  c.res = res; c.art = AU.art; H.phase = 'reveal';
+  if(c.introOpen){ c.introOpen = false; AU.resume().catch(()=>{}); }
+  c.winners = []; c.over = H.round >= H.set.songs || !H.deck.length;
+  push();
+  H.players.forEach(p => { if(!plays(p)) return; const r = res.sc[p.pid]; if(!r) return; const good = res.got.includes(p.pid) ? 'ok' : r.round < 0 ? 'bad' : null;
+    if(p.pid === HOST){ if(good === 'ok') SFX.ok(); else if(good === 'bad') SFX.bad(); } else if(p.conn) p.conn.send({t:'fx', s:good}); });
+}
 function hEnd(){
   clearTimers(); AU.stop(); H.phase = 'end';
-  H.rank = playing().map(p => ({pid:p.pid, name:p.name, n:p.tl.length, tokens:p.tokens})).sort((a,b) => b.n - a.n || b.tokens - a.tokens);
+  H.rank = isPts() ? playing().map(p => ({pid:p.pid, name:p.name, n:p.tl.length, tokens:p.tokens, pts:p.pts||0, cards:p.cards||0})).sort((a,b) => b.pts - a.pts || b.cards - a.cards)
+    : playing().map(p => ({pid:p.pid, name:p.name, n:p.tl.length, tokens:p.tokens})).sort((a,b) => b.n - a.n || b.tokens - a.tokens);
   push();
   if(H.players.find(x=>x.pid===HOST)) SFX.win();
   H.players.forEach(p => { if(p.conn) p.conn.send({t:'fx', s:'win'}); });
@@ -581,20 +619,20 @@ function viewFor(pid){
   const p = H.players.find(x=>x.pid===pid), c = H.cur, ph = H.phase, set = H.set;
   const v = {code:H.code, phase:ph, k:H.k, isHost:pid===HOST, at:Date.now(),
     me: p ? {pid, name:p.name, tokens:p.tokens, plays:plays(p), tv:p.tv, lvl:p.lvl||'orig'} : null,
-    set:{mode:set.mode, goal:set.goal, secs:set.secs, quiz:set.quiz, tokens:set.tokens, audio:set.audio, year:set.year, bet:set.bet, hint:set.hint, trade:set.trade, intro:set.intro, flash:set.flash},
-    players:H.players.filter(x => !x.tv && (plays(x) || ph === 'lobby')).map(x => ({pid:x.pid, name:x.name, online:x.online, tokens:x.tokens, plays:plays(x), host:x.pid===HOST, lvl:x.lvl||'orig', tl:x.tl.map(pubCard)})),
+    set:{mode:set.mode, goal:set.goal, secs:set.secs, quiz:set.quiz, tokens:set.tokens, audio:set.audio, year:set.year, bet:set.bet, hint:set.hint, trade:set.trade, intro:set.intro, flash:set.flash, songs:set.songs},
+    players:H.players.filter(x => !x.tv && (plays(x) || ph === 'lobby')).map(x => ({pid:x.pid, name:x.name, online:x.online, tokens:x.tokens, pts:x.pts||0, cards:x.cards||0, plays:plays(x), host:x.pid===HOST, lvl:x.lvl||'orig', tl:x.tl.map(pubCard)})),
     coop:H.coop ? {tl:H.coop.tl.map(pubCard), lives:H.coop.lives} : null, nextTheme:H.nextTheme ? THEMES[H.nextTheme] : null};
   if(c && ['loading','place','challenge','reveal'].includes(ph)){
     const placing = ph === 'place' && isPlacer(pid) && c.by[pid] === undefined;
     const cv = v.cur = {turn:c.turn, flash:c.flash, theme:c.theme, left:c.deadline ? c.deadline - Date.now() : null, total:ph==='challenge' ? 15000 : roundSecs()*1000,
-      placers:placers().map(x=>x.pid), placed:Object.keys(c.by).filter(k=>c.by[k]!=null), placing,
+      placers:placers().map(x=>x.pid), placed:Object.keys(c.by).filter(k=>c.by[k]!=null), done:Object.keys(c.by), placing, round:H.round, rounds:set.songs,
       mine:c.by[pid] ?? null, tent:c.tent[pid] ?? null, my:Object.assign({bet:c.bet[pid]||0}, c.ans[pid]||{}),
       opts:c.opts, hint:c.hint[pid] ? {dec:Math.floor(c.song.y/10)*10, allow:allowSlotsFor(p ? tlOf(p) : [], c.song.y)} : null,
       introOpen:c.introOpen, traded:!!c.trade[pid],
       chal:c.chal.map(x=>({pid:x.pid, slot:x.slot})), passed:!!c.passed[pid]};
     if(c.turn && ph !== 'place') cv.turnSlot = c.by[c.turn];
     if(ph === 'reveal'){ cv.song = Object.assign(pubCard(c.song), {art:c.art});
-      const r = c.res; cv.res = {ok:r.ok, card:r.card, got:r.got, why:r.why, miss:r.miss, quizOk:r.quizOk, stolen:!!r.stolen, by:c.by, traded:c.trade, prevTl:Object.fromEntries(Object.entries(r.prevTl).map(([k,t])=>[k,t.map(pubCard)]))};
+      const r = c.res; cv.res = {sc:r.sc, tieFast:!!r.tieFast, ok:r.ok, card:r.card, got:r.got, why:r.why, miss:r.miss, quizOk:r.quizOk, stolen:!!r.stolen, by:c.by, traded:c.trade, prevTl:Object.fromEntries(Object.entries(r.prevTl).map(([k,t])=>[k,t.map(pubCard)]))};
       cv.answer = {a:c.song.a, t:c.song.t}; cv.winners = c.winners; cv.over = !!c.over; cv.coopWin = !!c.coopWin; cv.coopLose = !!c.coopLose; }
   }
   if(ph === 'end'){ v.rank = H.rank; v.coopEnd = H.coop ? {win:H.coop.tl.length >= set.goal, n:H.coop.tl.length} : null; }
@@ -649,7 +687,8 @@ function afterFx(v){
   // aviso de turno cuando arranca cada canción
   if(v.phase === 'place' && cur && UI.fxK !== v.k){
     UI.fxK = v.k;
-    if(cur.flash) turnFx(cur.theme || 'Todos a la vez, 12 segundos', '¡Ronda relámpago!', 'var(--orange)');
+    if(v.set.mode === 'puntos') turnFx(cur.theme || 'Canción '+cur.round+' de '+cur.rounds, '¡A responder!', 'var(--sky)');
+    else if(cur.flash) turnFx(cur.theme || 'Todos a la vez, 12 segundos', '¡Ronda relámpago!', 'var(--orange)');
     else if(cur.turn){ const tp = v.players.find(p=>p.pid===cur.turn), mine = tp && isMe(v, tp.pid);
       turnFx(cur.theme || (mine ? 'Te toca' : 'Turno de'), mine ? '¡Tu turno!' : tp ? tp.name : '', mine ? 'var(--sun)' : AVC[Math.max(0, v.players.indexOf(tp)) % AVC.length]);
       if(mine) vibrate([30,60,30]); }
@@ -746,6 +785,7 @@ function tlRowHTML(tl, o){
 }
 const lvlTag = p => p.lvl && p.lvl !== 'orig' ? ` <span class="lvl ${p.lvl}">${LVL[p.lvl]}</span>` : '';
 function tvBoardHTML(v){
+  if(v.set.mode === 'puntos') return ptsBoard(v, 'tvpts');
   if(v.coop) return `<div class="tvboard"><div class="tbp"><span class="av" style="--avc:var(--mint)">${ic('check')}</span><div class="nm"><b>Equipo</b>${livesHTML(v.coop.lives)}</div><span class="ct">${v.coop.tl.length}<small>/${v.set.goal}</small></span><div class="bar"><i style="width:${Math.min(100,v.coop.tl.length/v.set.goal*100)}%"></i></div></div>
     ${v.players.filter(p=>p.plays).map(p=>`<div class="tbp ${v.cur && p.pid===v.cur.turn?'turn':''}">${avHTML(p.name, v.players.indexOf(p))}<div class="nm"><b>${esc(p.name)}${lvlTag(p)}</b></div></div>`).join('')}</div>`;
   const goal = v.set.goal, turn = v.cur && v.cur.turn, placed = v.cur ? v.cur.placed : [], multi = v.cur && !v.cur.turn && v.phase === 'place';
@@ -757,13 +797,14 @@ function roundTitle(v, tvMode){
   let title = '', sub = '';
   if(ph === 'lobby'){ title = 'Únete a la sala'; sub = 'Escanea el QR o entra a la app con el código'; }
   else if(ph === 'loading'){ title = 'Buscando la canción…'; sub = cur.flash ? 'Ronda relámpago' : tp ? 'Turno de '+tp.name : 'Todos a la vez'; }
+  else if(ph === 'place' && v.set.mode === 'puntos'){ title = !tvMode && cur.mine == null && cur.placing ? '¡A responder!' : !tvMode && cur.done.includes(me.pid) ? 'Listo' : 'Canción '+cur.round+' de '+cur.rounds; sub = `${cur.done.length} de ${v.players.filter(p=>p.plays&&p.online).length} ya respondieron`; }
   else if(ph === 'place'){
     if(cur.flash){ title = '¡Ronda relámpago!'; sub = 'El primero que acierte se lleva la carta'; }
     else if(tp){ title = mineTurn && !tvMode ? 'Tu turno' : 'Turno de '+tp.name; sub = v.coop ? (mineTurn && !tvMode ? 'Ubica la canción en la línea del equipo' : tp.name+' ubica la canción en la línea del equipo') : (mineTurn && !tvMode ? 'Ubica la canción en tu línea' : tp.name+' está ubicando la canción'); }
     else { title = !tvMode && cur.mine != null ? 'Listo' : tvMode ? '¡Todos a la vez!' : 'Ubica la canción'; sub = `${cur.placed.length} de ${v.players.filter(p=>p.plays&&p.online).length} ya la ubicaron`; }
   }
   else if(ph === 'challenge'){ title = !tvMode && mineTurn ? 'Los demás pueden desafiarte' : !tvMode ? '¿Desafías a '+tp.name+'?' : '¿Alguien desafía?'; sub = cur.turnSlot == null ? tp.name+' no alcanzó a ubicarla' : 'Si crees que se equivocó, elige otro lugar en su línea'; }
-  else if(ph === 'reveal'){ title = 'Era de '+cur.song.y; sub = tvMode ? cur.song.t+', '+cur.song.a : 'Así quedó la ronda'; }
+  else if(ph === 'reveal'){ title = 'Era de '+cur.song.y; sub = tvMode ? cur.song.t+', '+cur.song.a : v.set.mode === 'puntos' ? 'Canción '+cur.round+' de '+cur.rounds : 'Así quedó la ronda'; }
   else if(ph === 'end'){ title = 'Fin de la partida'; }
   if(cur && cur.theme && ph !== 'reveal') sub = cur.theme + (sub ? '. ' + sub : '');
   return {title, sub};
@@ -784,7 +825,7 @@ function tvHTML(v){
     const r = v.rank || [], w = r[0];
     let main = '';
     if(v.coopEnd) main = `<svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><div class="giantname">${v.coopEnd.win ? '¡Lo lograron!' : 'Se acabaron las vidas'}</div><p>${v.coopEnd.n} cartas en la línea del equipo</p>${tlRowHTML(v.coop.tl)}`;
-    else main = `<svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="giantname">${esc(w?w.name:'—')}</div><p>${w?w.n+' cartas en la línea':''}</p>${w ? tlRowHTML((v.players.find(p=>p.pid===w.pid)||{tl:[]}).tl) : ''}`;
+    else main = `<svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="giantname">${esc(w?w.name:'—')}</div><p>${w ? (v.set.mode === 'puntos' ? w.pts+' puntos y '+w.cards+' cartas' : w.n+' cartas en la línea') : ''}</p>${w ? tlRowHTML((v.players.find(p=>p.pid===w.pid)||{tl:[]}).tl) : ''}`;
     h += `<div class="tvgrid"><div class="tvmain tvend">${main}</div><div class="tvside">${tvBoardHTML(v)}${v.isHost ? `<button class="main wide" id="g-again">${ic('redo')}Otra partida con la misma sala</button>` : ''}</div></div>`;
     return h;
   }
@@ -792,35 +833,42 @@ function tvHTML(v){
   if(ph === 'reveal'){
     const s = cur.song, r = cur.res;
     main += `<div class="tvreveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="giantyear" data-odo="${s.y}">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
+    if(v.set.mode === 'puntos'){
+      main += `<div class="tvres">${ptsCardLine(v)}</div>` + ptsTableHTML(v).replace('class="scoretab"', 'class="scoretab tv"');
+      const w = r.got[0] && v.players.find(p=>p.pid===r.got[0]); if(w) main += `<div class="tvline"><h3>${avHTML(w.name, v.players.indexOf(w))}${esc(w.name)}</h3>${tlRowHTML(w.tl, {newId:s.id})}</div>`;
+    } else {
     main += `<div class="res tvres">${resultLines(v).map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':c==='bad'?'close':'music')}<span>${esc(t)}</span></div>`).join('')}</div>`;
     revealLines(v).forEach(L => { main += `<div class="tvline"><h3>${L.av}${esc(L.title)}</h3>${tlRowHTML(L.tl, L.o)}</div>`; });
+    }
   } else if(tp){
     const tags = {}; if(ph !== 'place' && cur.turnSlot != null) tags[cur.turnSlot] = {txt:esc(tp.name)+' la puso aquí', cls:'c'};
     (cur.chal||[]).forEach(x => tags[x.slot] = {txt:ic('swords')+esc(pName(v,x.pid)), cls:'c'});
     main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">${cur.introOpen ? 'Solo la intro… ¿en qué año va?' : 'Suena una canción. ¿En qué año va?'}</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
     main += `<div class="tvline big"><h3>${v.coop ? 'Línea del equipo' : avHTML(tp.name, v.players.indexOf(tp))+'Línea de '+esc(tp.name)}</h3>${tlRowHTML(v.coop ? v.coop.tl : tp.tl, {tags, gaps:true})}</div>`;
   } else {
-    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">${cur.flash ? '¡Rápido! El primero que acierte se la lleva' : 'Cada uno ubica la canción en su propia línea'}</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
-    v.players.filter(p=>p.plays).forEach(p => { main += `<div class="tvline"><h3>${avHTML(p.name, v.players.indexOf(p))}${esc(p.name)}${cur.placed.includes(p.pid)?' <span class="okt">ya la ubicó</span>':''}</h3>${tlRowHTML(p.tl)}</div>`; });
+    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">${v.set.mode === 'puntos' ? 'Ubicación, artista, título y año: cada acierto suma, cada error resta' : cur.flash ? '¡Rápido! El primero que acierte se la lleva' : 'Cada uno ubica la canción en su propia línea'}</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
+    v.players.filter(p=>p.plays).forEach(p => { main += `<div class="tvline"><h3>${avHTML(p.name, v.players.indexOf(p))}${esc(p.name)}${(v.set.mode === 'puntos' ? cur.done : cur.placed).includes(p.pid)?` <span class="okt">${v.set.mode === 'puntos' ? 'ya respondió' : 'ya la ubicó'}</span>`:''}</h3>${tlRowHTML(p.tl)}</div>`; });
   }
   h += `<div class="tvgrid"><div class="tvmain">${main}</div><div class="tvside">${tvBoardHTML(v)}${v.isHost ? hostBarHTML(v) : ''}</div></div>`;
   return h;
 }
 
 /* ====================== SALA ====================== */
-const modeName = m => ({turnos:'Por turnos, con desafíos', todos:'Todos a la vez', coop:'Cooperativo'}[m] || m);
-const modeGoal = v => v.set.mode === 'coop' ? `Juntos tienen que llegar a ${v.set.goal} cartas sin perder las vidas` : `Gana quien junte ${v.set.goal} cartas`;
+const modeName = m => ({turnos:'Por turnos, con desafíos', todos:'Todos a la vez', puntos:'Por puntos', coop:'Cooperativo'}[m] || m);
+const modeGoal = v => v.set.mode === 'coop' ? `Juntos tienen que llegar a ${v.set.goal} cartas sin perder las vidas` : v.set.mode === 'puntos' ? `${v.set.songs} canciones. Gana quien sume más puntos` : `Gana quien junte ${v.set.goal} cartas`;
 function extrasList(s){
   const x = [];
+  if(s.mode === 'puntos'){ if(s.intro) x.push('Adivina la intro'); return x; }
   if(s.quiz) x.push('Bonus por artista y título'); if(s.year) x.push('Año exacto'); if(s.bet && s.mode !== 'coop') x.push('Doble o nada');
   if(s.hint) x.push('Pista pagada'); if(s.trade) x.push('Canje de 3 fichas'); if(s.intro) x.push('Adivina la intro');
   if(s.flash && s.mode === 'turnos') x.push('Ronda relámpago cada '+s.flash); return x;
 }
+const PTS_TABLE = `<table class="ptab"><tr><th></th><th>Acierto</th><th>Error</th></tr><tr><td>Ubicación en tu línea</td><td class="p">+2</td><td class="n">−2</td></tr><tr><td>Artista</td><td class="p">+1</td><td class="n">−1</td></tr><tr><td>Título</td><td class="p">+1</td><td class="n">−1</td></tr><tr><td>Año exacto (o a ±2 años)</td><td class="p">+2 (+1)</td><td class="n">−2</td></tr><tr><td>Carta de la ronda</td><td class="p">+1</td><td></td></tr></table><p class="mut small">Lo que dejas en blanco vale 0. La carta se la lleva quien suma más en la ronda (empate: el más rápido). El total nunca baja de 0.</p>`;
 function lobbyHTML(v){
   let h = `<div class="panel lobby"><div class="row" style="align-items:center"><div><p class="mut small">Código de la sala</p><div class="bigcode">${esc(v.code)}</div>${v.isHost ? `<button class="ghost" id="g-share" style="margin-top:10px">${ic('share')}Invitar</button>` : ''}</div>${v.isHost ? `<div class="qr" id="qr"></div>` : ''}</div></div>`;
-  h += `<div class="panel"><h3>Jugadores</h3>${v.isHost ? '<p class="mut small" style="margin-top:-6px">Toca el nivel de cada uno para cambiarlo: Original, Pro o Expert.</p>' : ''}<div class="plist">${v.players.map(p => `<div class="pl ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span>${p.host && !p.plays ? `<span class="h">Pone la música</span>` : v.isHost ? `<button class="lvlbtn ${p.lvl}" data-lvl="${esc(p.pid)}">${LVL[p.lvl]}</button>` : `<span class="lvl ${p.lvl}">${LVL[p.lvl]}</span>`}</div>`).join('')}</div></div>`;
+  h += `<div class="panel"><h3>Jugadores</h3>${v.isHost && v.set.mode !== 'puntos' ? '<p class="mut small" style="margin-top:-6px">Toca el nivel de cada uno para cambiarlo: Original, Pro o Expert.</p>' : ''}<div class="plist">${v.players.map(p => `<div class="pl ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span>${p.host && !p.plays ? `<span class="h">Pone la música</span>` : v.set.mode === 'puntos' ? '' : v.isHost ? `<button class="lvlbtn ${p.lvl}" data-lvl="${esc(p.pid)}">${LVL[p.lvl]}</button>` : `<span class="lvl ${p.lvl}">${LVL[p.lvl]}</span>`}</div>`).join('')}</div></div>`;
   if(v.isHost) h += hostLobbyHTML(v);
-  else { const ex = extrasList(v.set); h += `<div class="panel"><h3>${esc(modeName(v.set.mode))}</h3><p>${esc(modeGoal(v))}.</p>${ex.length ? `<p class="mut small">Desafíos: ${esc(ex.join(', '))}.</p>` : ''}${v.me && v.me.lvl !== 'orig' ? `<p class="small">Tu nivel: <b>${LVL[v.me.lvl]}</b>. ${v.me.lvl==='pro' ? 'Para ganar la carta también tienes que acertar artista y título.' : 'Para ganar la carta tienes que acertar artista, título y el año exacto.'}</p>` : ''}<p class="mut small">Esperando que el anfitrión empiece la partida.</p></div>`; }
+  else { const ex = extrasList(v.set); h += `<div class="panel"><h3>${esc(modeName(v.set.mode))}</h3><p>${esc(modeGoal(v))}.</p>${v.set.mode === 'puntos' ? PTS_TABLE : ''}${ex.length ? `<p class="mut small">Desafíos: ${esc(ex.join(', '))}.</p>` : ''}${v.me && v.me.lvl !== 'orig' ? `<p class="small">Tu nivel: <b>${LVL[v.me.lvl]}</b>. ${v.me.lvl==='pro' ? 'Para ganar la carta también tienes que acertar artista y título.' : 'Para ganar la carta tienes que acertar artista, título y el año exacto.'}</p>` : ''}<p class="mut small">Esperando que el anfitrión empiece la partida.</p></div>`; }
   return h;
 }
 function hostLobbyHTML(v){
@@ -828,9 +876,15 @@ function hostLobbyHTML(v){
   const decs = [1950,1960,1970,1980,1990,2000,2010,2020];
   const seg = (key, opts) => `<div class="seg" data-set="${key}">${opts.map(([val,txt]) => `<button class="${String(s[key])===String(val)?'on':''}" data-v="${val}">${txt}</button>`).join('')}</div>`;
   const tog = (key, title, desc) => `<div class="toggle"><span>${title}<br><span class="mut small">${desc}</span></span><button class="sw ${s[key]?'on':''}" data-tog="${key}" aria-label="${title}"></button></div>`;
-  const coop = s.mode === 'coop';
-  let h = `<div class="panel"><h3>Modo</h3>${seg('mode', [['turnos','Por turnos'],['todos','Todos a la vez'],['coop','Cooperativo']])}
-    <p class="mut small">${s.mode==='turnos' ? 'Cada uno en su turno. Los demás pueden desafiar con fichas y robar la carta.' : s.mode==='todos' ? 'Todos ubican la misma canción en su línea a la vez. Nadie espera.' : 'Todos arman una sola línea, por turnos. Cada error cuesta una vida.'}</p>
+  const coop = s.mode === 'coop', pts = s.mode === 'puntos';
+  let h = `<div class="panel"><h3>Modo</h3>${seg('mode', [['turnos','Turnos'],['todos','A la vez'],['puntos','Puntos'],['coop','Coop']])}
+    <p class="mut small">${s.mode==='turnos' ? 'Cada uno en su turno. Los demás pueden desafiar con fichas y robar la carta.' : s.mode==='todos' ? 'Todos ubican la misma canción en su línea a la vez. Nadie espera.' : pts ? 'Todos responden a la vez ubicación, artista, título y año. Cada acierto suma y cada error resta lo mismo.' : 'Todos arman una sola línea, por turnos. Cada error cuesta una vida.'}</p>`;
+  if(pts){
+    h += `<div class="row"><label class="fld">Canciones<select data-num="songs">${[10,15,20,25].map(n=>`<option ${s.songs===n?'selected':''} value="${n}">${n}</option>`).join('')}</select></label>
+      <label class="fld">Tiempo<select data-num="secs">${[20,30,45,60,90].map(n=>`<option ${s.secs===n?'selected':''} value="${n}">${n} s</option>`).join('')}</select></label></div>${PTS_TABLE}</div>`;
+    h += `<div class="panel"><h3>Desafíos</h3>${tog('intro', 'Adivina la intro', 'Suenan solo 3 segundos. Si la ubicas bien sin pedir más, +1 punto')}
+      <p class="mut small">Durante la partida puedes lanzar rondas temáticas (solo chilenas, solo los 80…) desde el botón de siguiente canción.</p></div>`;
+  } else { h += `
     <div class="row"><label class="fld">Meta (cartas)<select data-num="goal">${[5,7,10,12,15].map(n=>`<option ${s.goal===n?'selected':''} value="${n}">${n}</option>`).join('')}</select></label>
     <label class="fld">Tiempo<select data-num="secs">${[20,30,45,60,90].map(n=>`<option ${s.secs===n?'selected':''} value="${n}">${n} s</option>`).join('')}</select></label>
     <label class="fld">${coop?'Vidas':'Fichas'}<select data-num="tokens">${(coop?[1,2,3,4,5]:[0,1,2,3,4,5]).map(n=>`<option ${s.tokens===n?'selected':''} value="${n}">${n}</option>`).join('')}</select></label></div>
@@ -844,6 +898,7 @@ function hostLobbyHTML(v){
     ${tog('intro', 'Adivina la intro', 'Suenan solo 3 segundos. Si la ubicas sin pedir más, ganas una ficha extra')}
     ${s.mode === 'turnos' ? `<div class="toggle"><span>Ronda relámpago<br><span class="mut small">Todos a la vez con 12 segundos: el primero que acierta se la lleva</span></span><select data-num="flash" style="width:auto">${[[0,'No'],[3,'Cada 3'],[5,'Cada 5'],[8,'Cada 8']].map(([n,t])=>`<option ${s.flash===n?'selected':''} value="${n}">${t}</option>`).join('')}</select></div>` : ''}
     <p class="mut small">Durante la partida puedes lanzar rondas temáticas (solo chilenas, solo los 80…) desde el botón de siguiente canción.</p></div>`;
+  }
   h += `<div class="panel"><h3>Canciones</h3><div class="chips">${Object.keys(SRC_NAMES).map(k => `<button class="chip ${s.src[k]?'on':''}" data-src="${k}">${SRC_NAMES[k]} <b>${BANK.filter(x=>x.o===k).length}</b></button>`).join('')}
     ${pls.map(p => `<button class="chip ${s.pls.includes(p.id)?'on':''}" data-pl="${p.id}">${esc(p.name)} <b>${p.songs.length}</b></button>`).join('')}</div>
     <div class="row"><label class="fld">Desde<select data-num="from">${decs.map(d=>`<option ${s.from===d?'selected':''} value="${d}">${d===1950?'Los 50 o antes':'Los '+String(d).slice(2)}</option>`).join('')}</select></label>
@@ -868,16 +923,16 @@ const livesHTML = n => `<span class="lives" aria-label="${n} vidas">${Array.from
 const myWallet = v => v.coop ? v.coop.lives : (v.me ? v.me.tokens : 0);
 function answersHTML(v, mode){   // mode: 'need' (obligatorio por nivel), 'bonus'
   const cur = v.cur, my = Object.assign({}, cur.my, UI.ans), o = cur.opts;
-  const head = mode === 'need' ? `<h3>Artista y título</h3><p class="mut small sub">En tu nivel ${LVL[v.me.lvl]} tienes que acertar los dos para quedarte con la carta.</p>`
+  const head = mode === 'pts' ? `<h3>Artista y título</h3><p class="mut small sub">Cada uno: +1 si aciertas, −1 si fallas. Toca de nuevo para dejarlo en blanco (0).</p>` : mode === 'need' ? `<h3>Artista y título</h3><p class="mut small sub">En tu nivel ${LVL[v.me.lvl]} tienes que acertar los dos para quedarte con la carta.</p>`
     : `<h3>Bonus: artista y título</h3><p class="mut small sub">Si aciertas los dos ganas ${v.coop ? 'una vida' : 'una ficha'}. Puedes cambiar tu respuesta hasta que se revele.</p>`;
   return `<div class="panel sec">${head}<p class="qlab">¿Quién canta?</p><div class="quiz">${o.a.map((x,i)=>`<button data-qa="a:${i}" class="${my.a===i?'pick':''}">${esc(x)}</button>`).join('')}</div>
     <p class="qlab">¿Cómo se llama?</p><div class="quiz">${o.t.map((x,i)=>`<button data-qa="t:${i}" class="${my.t===i?'pick':''}">${esc(x)}</button>`).join('')}</div></div>`;
 }
 function yearHTML(v, need){
-  const my = Object.assign({}, v.cur.my, UI.ans), y = my.y ?? null;
-  return `<div class="panel sec"><h3>${need ? 'Año exacto' : 'Bonus: el año exacto'}</h3><p class="mut small sub">${need ? 'En nivel Expert tienes que acertar el año para quedarte con la carta.' : '2 fichas si es exacto, 1 si quedas a 2 años o menos.'}</p>
+  const my = Object.assign({}, v.cur.my, UI.ans), y = my.y ?? null, pts = v.set.mode === 'puntos';
+  return `<div class="panel sec"><h3>${pts ? 'Año' : need ? 'Año exacto' : 'Bonus: el año exacto'}</h3><p class="mut small sub">${pts ? '+2 si es exacto, +1 si quedas a 2 años o menos, −2 si no.' : need ? 'En nivel Expert tienes que acertar el año para quedarte con la carta.' : '2 fichas si es exacto, 1 si quedas a 2 años o menos.'}</p>
     <div class="yearpick"><button class="icon" data-ystep="-1" aria-label="Un año menos">${ic('back')}</button><output id="yout">${y ?? '¿?'}</output><button class="icon" data-ystep="1" aria-label="Un año más" style="transform:scaleX(-1)">${ic('back')}</button></div>
-    <input type="range" id="yrange" min="1950" max="2026" step="1" value="${y ?? 1990}" aria-label="Año"></div>`;
+    <input type="range" id="yrange" min="1950" max="2026" step="1" value="${y ?? 1990}" aria-label="Año">${pts && y != null ? `<button class="ghost" id="g-yclear" style="min-height:40px">Dejar el año en blanco</button>` : ''}</div>`;
 }
 function betHTML(v){
   const my = Object.assign({}, v.cur.my, UI.ans), b = my.bet|0, max = Math.min(3, v.me.tokens);
@@ -907,6 +962,23 @@ function playHTML(v){
 
   const needAns = lvl !== 'orig' && !v.coop;
   const showAns = me.plays && (s.quiz || needAns) && (!v.coop || cur.placing);
+  if(ph === 'place' && s.mode === 'puntos' && me.plays){
+    const my = Object.assign({}, cur.my, UI.ans);
+    if(cur.placing){
+      const sel = UI.sel ?? cur.tent, any = sel != null || my.a != null || my.t != null || my.y != null;
+      h += `<div class="howto">${ic('here')}<span>Contesta lo que sepas: dónde va en tu línea, artista, título y año. Lo que dejes en blanco vale 0.</span></div>`;
+      if(cur.introOpen) h += `<div class="introbar">${ic('music')}<span>Suena solo la intro. Si la ubicas bien sin pedir más, +1 punto.</span><button class="hot" id="g-more" style="min-height:40px;margin-left:auto">Escuchar más</button></div>`;
+      h += `<div class="sec"><h3>Ubicación <span class="mut small">(+2 / −2)</span></h3>${tlHTML(myTl, {pick:true, sel})}${sel != null ? `<button class="ghost wide" id="g-unsel" style="min-height:40px;margin-top:8px">No ubicarla (0)</button>` : ''}</div>`;
+      h += answersHTML(v, 'pts');
+      h += yearHTML(v, false);
+      h += `<div class="sticky"><button class="main" id="g-place">${ic('check')}${any ? 'Confirmar' : 'Confirmar sin responder'}</button></div>`;
+    } else {
+      const o = cur.opts;
+      h += `<div class="panel"><h3>Respuesta enviada</h3><div class="mysum"><span>Ubicación</span><b>${cur.mine != null ? (cur.mine === 0 ? 'Al principio' : 'Después de la carta '+cur.mine) : 'En blanco'}</b><span>Artista</span><b>${my.a != null ? esc(o.a[my.a]) : 'En blanco'}</b><span>Título</span><b>${my.t != null ? esc(o.t[my.t]) : 'En blanco'}</b><span>Año</span><b>${my.y != null ? my.y : 'En blanco'}</b></div></div><p class="mut" style="text-align:center">Esperando a los demás…</p>`;
+      h += boardHTML(v);
+    }
+    return h;
+  }
   if(ph === 'place'){
     if(cur.placing){
       const sel = UI.sel ?? cur.tent;
@@ -1003,7 +1075,32 @@ function revealLines(v){
   v.players.filter(p=>p.plays).forEach(p => out.push(lineFor(p, p.name)));
   return out;
 }
+const fmtPt = n => n == null ? '<span class="z">—</span>' : n > 0 ? `<span class="p">+${n}</span>` : `<span class="n">${n === 0 ? '0' : '−'+Math.abs(n)}</span>`;
+function ptsTableHTML(v){
+  const r = v.cur.res, rows = v.players.filter(p => p.plays && r.sc[p.pid]).sort((a,b) => r.sc[b.pid].round - r.sc[a.pid].round || r.sc[a.pid].at - r.sc[b.pid].at);
+  return `<div class="scoretab"><div class="sr head"><span></span><span>Ubic.</span><span>Artista</span><span>Título</span><span>Año</span><span>Ronda</span><span>Total</span></div>${rows.map((p,i) => { const x = r.sc[p.pid], win = r.got.includes(p.pid);
+    return `<div class="sr ${win?'win':''}" style="animation-delay:${.15+i*.12}s"><span class="nm">${avHTML(p.name, v.players.indexOf(p))}<b>${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</b>${win?`<svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg>`:''}</span><span>${fmtPt(x.place)}</span><span>${fmtPt(x.a)}</span><span>${fmtPt(x.t)}</span><span>${fmtPt(x.y)}</span><span class="rd">${x.round>0?'+':''}${x.round}</span><span class="tt">${x.total}</span></div>`; }).join('')}</div>`;
+}
+function ptsCardLine(v){
+  const r = v.cur.res, w = r.got[0];
+  return w ? `<div class="res"><div class="ok">${ic('check')}<span>${esc(pName(v,w))} se lleva la carta (+1)${r.tieFast ? ' por responder más rápido en el empate' : ''}</span></div><div class="info">${ic('music')}<span>Era «${esc(v.cur.answer.t)}» de ${esc(v.cur.answer.a)}</span></div></div>`
+    : `<div class="res"><div class="bad">${ic('close')}<span>Nadie sumó puntos en esta ronda: la carta queda sin dueño</span></div><div class="info">${ic('music')}<span>Era «${esc(v.cur.answer.t)}» de ${esc(v.cur.answer.a)}</span></div></div>`;
+}
+function revealPtsHTML(v){
+  const cur = v.cur, s = cur.song, r = cur.res, me = v.me || {}, mine = r.sc[me.pid];
+  let h = mine ? (r.got.includes(me.pid) ? `<div class="verdict ok">¡La carta es tuya!</div>` : mine.round > 0 ? `<div class="verdict ok">+${mine.round}</div>` : mine.round < 0 ? `<div class="verdict bad">${mine.round}</div>` : `<div class="verdict meh">0 puntos</div>`) : '';
+  h += `<div class="reveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="y" data-odo="${s.y}">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
+  h += ptsCardLine(v) + ptsTableHTML(v);
+  const p = v.players.find(x=>isMe(v,x.pid));
+  if(p && mine){ const prev = r.prevTl[p.pid] || p.tl, got = r.got.includes(p.pid), tags = {};
+    if(got) h += `<div class="sec"><h3>Tu línea</h3>${tlHTML(p.tl, {newId:s.id})}</div>`;
+    else { const i = correctSlot(prev, s.y), by = r.by[p.pid]; if(by != null && by !== i) tags[by] = {txt:'La pusiste aquí', cls:'bad'}; tags[i] = {txt:'Iba aquí: '+s.y, cls:'good'}; h += `<div class="sec"><h3>Tu línea</h3>${tlHTML(prev, {tags})}</div>`; } }
+  if(v.isHost) h += hostBarHTML(v);
+  else h += `<p class="mut small" style="text-align:center">El anfitrión pasa a la siguiente canción.</p>`;
+  return h;
+}
 function revealHTML(v){
+  if(v.set.mode === 'puntos') return revealPtsHTML(v);
   const cur = v.cur, s = cur.song, r = cur.res, me = v.me || {};
   let verdict = '';
   if(v.coop){ verdict = r.got.length ? `<div class="verdict ok">¡Bien, equipo!</div>` : `<div class="verdict bad">¡Nooo!</div>`; }
@@ -1023,14 +1120,24 @@ function revealHTML(v){
   else h += `<p class="mut small" style="text-align:center">El anfitrión pasa a la siguiente canción.</p>`;
   return h;
 }
+function ptsBoard(v, cls){
+  return `<div class="board ${cls||''}">${v.players.filter(p=>p.plays).sort((a,b)=>b.pts-a.pts||b.cards-a.cards).map((p,i) => `<div class="bp ${p.online?'':'off'}"><span class="c" style="width:22px">${i+1}</span>${avHTML(p.name, v.players.indexOf(p))}<span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}</span><span class="cards">${p.cards} ${p.cards===1?'carta':'cartas'}</span><span class="c">${p.pts}<small> pts</small></span></div>`).join('')}</div>`;
+}
 function boardHTML(v){
+  if(v.set.mode === 'puntos') return `<div class="sec"><h3>Marcador</h3>${ptsBoard(v)}</div>`;
   if(v.coop) return `<div class="sec"><h3>Equipo</h3><div class="board"><div class="bp"><div style="flex:1"><div class="row" style="gap:8px"><span class="n">Línea del equipo</span>${livesHTML(v.coop.lives)}<span class="c" style="flex:0 0 auto">${v.coop.tl.length}/${v.set.goal}</span></div><div class="bar"><i style="width:${Math.min(100,v.coop.tl.length/v.set.goal*100)}%"></i></div></div></div></div></div>`;
   const goal = v.set.goal, turn = v.cur && v.cur.turn;
   return `<div class="sec"><h3>Marcador</h3><div class="board">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="bp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}${lvlTag(p)}</span>${tokShort(p.tokens)}<span class="c" style="flex:0 0 auto">${p.tl.length}/${goal}</span></div><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div></div>`).join('')}</div></div>`;
 }
 function endHTML(v){
   let h;
-  if(v.coopEnd){
+  if(v.set.mode === 'puntos'){
+    const r = v.rank || [], w = r[0];
+    h = `<div class="panel podium"><svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="w">${esc(w ? w.name : '—')}</div><p class="mut">${w ? `${w.pts} puntos y ${w.cards} ${w.cards===1?'carta':'cartas'}` : ''}</p></div>`;
+    h += `<div class="board">${r.map((p,i)=>`<div class="bp"><span class="c" style="width:24px">${i+1}</span>${avHTML(p.name, v.players.findIndex(x=>x.pid===p.pid))}<span class="n">${esc(p.name)}</span><span class="cards">${p.cards} ${p.cards===1?'carta':'cartas'}</span><span class="c">${p.pts}<small> pts</small></span></div>`).join('')}</div>`;
+    const mine = v.players.find(p=>isMe(v,p.pid));
+    if(mine && mine.tl.length) h += `<div class="sec"><h3>Tu línea de tiempo</h3>${tlHTML(mine.tl)}</div>`;
+  } else if(v.coopEnd){
     h = `<div class="panel podium"><svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><div class="w">${v.coopEnd.win ? '¡Lo lograron!' : 'Se acabaron las vidas'}</div><p class="mut">${v.coopEnd.n} cartas en la línea del equipo</p></div>`;
     h += `<div class="sec"><h3>Línea del equipo</h3>${tlHTML(v.coop.tl)}</div>`;
   } else {
@@ -1048,7 +1155,9 @@ function bindGame(v){
   const on = (id, f) => { const e = $(id); if(e) e.onclick = f; };
   on('#g-exit', () => { if(H){ if(confirmExit()) hostClose(); } else leaveC(); });
   document.querySelectorAll('[data-slot]').forEach(e => e.onclick = () => { UI.sel = +e.dataset.slot; if(v.phase === 'place') send({t:'sel', slot:UI.sel}); render(v); vibrate(15); SFX.init(); SFX.tick(); });
-  on('#g-place', () => { const sel = UI.sel ?? (v.cur && v.cur.tent); if(sel == null) return; const my = Object.assign({}, v.cur.my, UI.ans);
+  on('#g-unsel', () => { UI.sel = null; send({t:'sel', slot:-1}); v.cur.tent = null; render(v); });
+  on('#g-yclear', () => { UI.ans.y = null; send({t:'sel', y:-1}); render(v); });
+  on('#g-place', () => { const sel = UI.sel ?? (v.cur && v.cur.tent); if(sel == null && v.set.mode !== 'puntos') return; const my = Object.assign({}, v.cur.my, UI.ans);
     send({t:'place', slot:sel, a:my.a, ti:my.t, y:my.y, bet:my.bet}); });
   on('#g-chal', () => { if(UI.sel == null) return; send({t:'chal', slot:UI.sel}); UI.sel = null; });
   on('#g-pass', () => send({t:'pass'}));
@@ -1056,7 +1165,8 @@ function bindGame(v){
   on('#g-hint', () => send({t:'hint'}));
   on('#g-trade', () => { if(confirm('¿Canjear 3 '+(v.coop?'vidas':'fichas')+' por esta carta?')) send({t:'trade'}); });
   on('#g-more', () => send({t:'more'}));
-  document.querySelectorAll('[data-qa]').forEach(e => e.onclick = () => { const [k, i] = e.dataset.qa.split(':'); UI.ans[k] = +i; send(k === 'a' ? {t:'sel', a:+i} : {t:'sel', ti:+i}); render(v); vibrate(10); });
+  document.querySelectorAll('[data-qa]').forEach(e => e.onclick = () => { const [k, i0] = e.dataset.qa.split(':'); const cur = Object.assign({}, v.cur.my, UI.ans)[k];
+    const i = v.set.mode === 'puntos' && cur === +i0 ? null : +i0; UI.ans[k] = i; send(k === 'a' ? {t:'sel', a:i ?? -1} : {t:'sel', ti:i ?? -1}); render(v); vibrate(10); });
   document.querySelectorAll('[data-bet]').forEach(e => e.onclick = () => { UI.ans.bet = +e.dataset.bet; send({t:'sel', bet:+e.dataset.bet}); render(v); });
   const yr = $('#yrange'), yo = $('#yout');
   const setY = y => { y = Math.max(1950, Math.min(2026, y)); UI.ans.y = y; if(yo) yo.textContent = y; if(yr) yr.value = y; };
