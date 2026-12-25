@@ -2,7 +2,7 @@
    Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '2.2.1';
+const VERSION = '2.3.0';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -191,13 +191,27 @@ const AU = {
   /* busca y hace sonar la canción; devuelve true si sonó */
   async play(song, set){
     this.stop(); this.song = song; this.art = song.art||null;
+    this.fell = null;
     if(set.audio === 'spotify'){
-      const r = await SP.find(song); if(!r) throw Object.assign(new Error('nf'), {nf:true});
-      this.art = r.art || this.art;
-      const pos = set.startAt === 'coro' ? 40000 + Math.random()*15000 : 0;
-      try{ await SP.play(r.uri, set.dev, pos); }
-      catch(e){ if(e.status === 404 && set.dev){ await SP.play(r.uri, null, pos); } else throw e; }
-      this.kind = 'spotify'; this.playing = true; this.startAt = pos; return true;
+      try{
+        const r = await SP.find(song); if(!r) throw Object.assign(new Error('nf'), {nf:true});
+        this.art = r.art || this.art;
+        const pos = set.startAt === 'coro' ? 40000 + Math.random()*15000 : 0;
+        try{ await SP.play(r.uri, set.dev, pos); }
+        catch(e){
+          if(e.status !== 404) throw e;
+          // el equipo se durmió o cambió: buscar otro equipo con Spotify abierto
+          const ds = await SP.devices().catch(() => []);
+          const d = ds.find(x => x.id === set.dev) || ds.find(x => set.devName && x.name === set.devName) || ds.find(x => x.is_active) || ds[0];
+          if(!d) throw e;
+          set.dev = d.id; set.devName = d.name; await SP.play(r.uri, d.id, pos);
+        }
+        this.kind = 'spotify'; this.playing = true; this.startAt = pos; return true;
+      }catch(e){
+        if(e.status === 403) throw e;              // sin Premium: hay que avisar
+        // cualquier otra falla: esta canción va en clip y la próxima vuelve a intentar con Spotify
+        this.fell = e.nf ? 'nf' : e.status === 401 ? 'sesion' : e.status === 404 ? 'nodev' : 'err';
+      }
     }
     const c = await findClip(song); if(!c) throw Object.assign(new Error('nf'), {nf:true});
     this.art = c.art || this.art; this.kind = 'clip';
@@ -384,8 +398,12 @@ async function hNextSong(sameTurn, tries){
   H.phase = 'loading'; H.audioErr = null; push();
   const k = H.k;
   try{
-    await AU.play(song, H.set);
+    const once = H.clipOnce; H.clipOnce = false;
+    await AU.play(song, once ? Object.assign({}, H.set, {audio:'clip'}) : H.set);
     if(!H || H.k !== k) return;
+    if(AU.fell && AU.fell !== 'nf'){ const msg = {sesion:'La sesión de Spotify venció: reconecta en Ajustes. Mientras, clips de 30 s.', nodev:'Spotify no encuentra dónde sonar: abre la app de Spotify en el equipo. Esta va en clip de 30 s.', err:'Spotify no respondió: esta canción va en clip de 30 s.'}[AU.fell];
+      if(H.lastFell !== AU.fell || Date.now() - (H.lastFellAt||0) > 60000) toast(msg, 5000); H.lastFell = AU.fell; H.lastFellAt = Date.now(); }
+    if(AU.fell === 'sesion') H.set.audio = 'clip';
     hBegin();
   }catch(e){
     if(!H || H.k !== k) return;
@@ -452,7 +470,7 @@ function hAct(pid, m){
     case 'place': {
       if(!placing) return;
       const slot = m.slot == null || m.slot < 0 ? null : m.slot|0;
-      if(slot == null ? !isPts() : slot > tlOf(p).length) return;
+      if(slot != null && slot > tlOf(p).length) return;
       hAct(pid, Object.assign({}, m, {t:'sel'}));
       c.by[pid] = slot; c.at[pid] = Date.now(); if(c.introOpen) c.introBy[pid] = true;
       if(c.turn) return isCoop() ? hReveal() : hAfterPlace();
@@ -492,7 +510,7 @@ function hAct(pid, m){
     case 'lvl': { const q = H.players.find(x=>x.pid===m.pid); if(q && H.phase === 'lobby'){ q.lvl = LVL_NEXT[q.lvl||'orig']; push(); } return; }
     case 'lobby': { clearTimers(); AU.stop(); H.phase = 'lobby'; H.cur = null; H.coop = null; H.players = H.players.filter(x=>x.online || x.pid===HOST); H.players.forEach(x=>{ x.spec = x.tv || (x.pid===HOST && !H.hostPlays); x.tl=[]; }); return push(); }
     case 'retry': return H.phase === 'loading' ? (H.audioErr === 'gesture' ? AU.el.play().then(()=>{ AU.playing = true; hBegin(); }).catch(()=>toast('Toca de nuevo para que suene')) : (H.deck.unshift(H.cur.song), H.k++, hNextSong(true))) : null;
-    case 'clips': { H.set.audio = 'clip'; H.deck.unshift(H.cur.song); H.k++; return hNextSong(true); }
+    case 'clips': { H.clipOnce = true; H.deck.unshift(H.cur.song); H.k++; return hNextSong(true); }
     case 'swap': { if(!['loading','place'].includes(H.phase)) return; H.k++; return hNextSong(true); }
     case 'end': return hEnd();
   }
@@ -541,6 +559,7 @@ function hReveal(){
   if(isPts()) return hRevealPts(res);
   const J = {};
   const ps = placers();
+  res.passed = {}; Object.keys(c.by).forEach(pid => { if(c.by[pid] === null) res.passed[pid] = true; });
   ps.forEach(p => { J[p.pid] = judge(p, tlOf(p), c.by[p.pid], {traded:c.trade[p.pid]}); res.ok[p.pid] = c.by[p.pid] == null ? null : J[p.pid].placeOk; res.card[p.pid] = J[p.pid].card; if(J[p.pid].miss) res.miss[p.pid] = J[p.pid].miss; });
   if(c.turn && !coop){
     const tp = turnPlayer();
@@ -554,10 +573,12 @@ function hReveal(){
     if(J[tp.pid].card) res.got.push(tp.pid);
     else if(!c.trade[tp.pid]) give(tp, -1, 'por el error');
     H.ti = (H.ti + 1) % H.order.length;
-  } else if(c.flash){
+  } else {
+    // A la vez (y relámpago): la carta es para UNA persona, la que acertó más rápido
+    res.race = true;
     const w = ps.filter(p => J[p.pid].card).sort((a,b) => (c.at[a.pid]||9e15) - (c.at[b.pid]||9e15))[0];
     if(w) res.got.push(w.pid);
-  } else ps.forEach(p => { if(J[p.pid].card) res.got.push(p.pid); });
+  }
   // cartas a las líneas
   res.got.forEach(pid => { const q = H.players.find(x=>x.pid===pid); insertSorted(tlOf(q), s); });
   // fichas: apuestas, año, intro, bonus artista + título
@@ -618,7 +639,7 @@ const pubCard = s => ({id:s.id, y:s.y, t:s.t, a:s.a});
 function viewFor(pid){
   const p = H.players.find(x=>x.pid===pid), c = H.cur, ph = H.phase, set = H.set;
   const v = {code:H.code, phase:ph, k:H.k, isHost:pid===HOST, at:Date.now(),
-    me: p ? {pid, name:p.name, tokens:p.tokens, plays:plays(p), tv:p.tv, lvl:p.lvl||'orig'} : null,
+    me: p ? {pid, name:p.name, tokens:p.tokens, pts:p.pts||0, tl:(p.tl||[]).map(pubCard), plays:plays(p), tv:p.tv, lvl:p.lvl||'orig'} : null,
     set:{mode:set.mode, goal:set.goal, secs:set.secs, quiz:set.quiz, tokens:set.tokens, audio:set.audio, year:set.year, bet:set.bet, hint:set.hint, trade:set.trade, intro:set.intro, flash:set.flash, songs:set.songs},
     players:H.players.filter(x => !x.tv && (plays(x) || ph === 'lobby')).map(x => ({pid:x.pid, name:x.name, online:x.online, tokens:x.tokens, pts:x.pts||0, cards:x.cards||0, plays:plays(x), host:x.pid===HOST, lvl:x.lvl||'orig', tl:x.tl.map(pubCard)})),
     coop:H.coop ? {tl:H.coop.tl.map(pubCard), lives:H.coop.lives} : null, nextTheme:H.nextTheme ? THEMES[H.nextTheme] : null};
@@ -632,7 +653,7 @@ function viewFor(pid){
       chal:c.chal.map(x=>({pid:x.pid, slot:x.slot})), passed:!!c.passed[pid]};
     if(c.turn && ph !== 'place') cv.turnSlot = c.by[c.turn];
     if(ph === 'reveal'){ cv.song = Object.assign(pubCard(c.song), {art:c.art});
-      const r = c.res; cv.res = {sc:r.sc, tieFast:!!r.tieFast, ok:r.ok, card:r.card, got:r.got, why:r.why, miss:r.miss, quizOk:r.quizOk, stolen:!!r.stolen, by:c.by, traded:c.trade, prevTl:Object.fromEntries(Object.entries(r.prevTl).map(([k,t])=>[k,t.map(pubCard)]))};
+      const r = c.res; cv.res = {sc:r.sc, tieFast:!!r.tieFast, ok:r.ok, card:r.card, got:r.got, why:r.why, miss:r.miss, quizOk:r.quizOk, stolen:!!r.stolen, race:!!r.race, passed:r.passed||{}, by:c.by, traded:c.trade, prevTl:Object.fromEntries(Object.entries(r.prevTl).map(([k,t])=>[k,t.map(pubCard)]))};
       cv.answer = {a:c.song.a, t:c.song.t}; cv.winners = c.winners; cv.over = !!c.over; cv.coopWin = !!c.coopWin; cv.coopLose = !!c.coopLose; }
   }
   if(ph === 'end'){ v.rank = H.rank; v.coopEnd = H.coop ? {win:H.coop.tl.length >= set.goal, n:H.coop.tl.length} : null; }
@@ -724,7 +745,9 @@ function tlHTML(tl, o){
   }
   return h + '</div>';
 }
-const tokShort = n => `<span class="tok" aria-label="${n} fichas">${Array.from({length:n},()=>'<i></i>').join('') || '<i class="x"></i>'}</span>`;
+const tokShort = n => `<span class="tok" title="Fichas para desafiar o usar ayudas" aria-label="${n} fichas"><i></i><b>${n}</b></span>`;
+const cardsTag = (n, goal, big) => `<span class="cc ${big?'big':''}" title="Cartas ganadas" aria-label="${n} cartas"><i></i><b>${n}${goal ? `<small>/${goal}</small>` : ''}</b></span>`;
+const legendHTML = (v) => `<p class="legend"><span class="cc"><i></i></span>cartas ganadas${v && v.coop ? '' : `<span class="tok"><i></i></span>fichas (para desafiar)`}</p>`;
 function cdHTML(){ return `<div class="cd" id="cd"><svg viewBox="0 0 54 54"><circle class="bg" cx="27" cy="27" r="23"/><circle class="fg" id="cdfg" cx="27" cy="27" r="23" stroke-dasharray="144.5" stroke-dashoffset="0"/></svg><span id="cdn"></span></div>`; }
 let cdTimer = null, cdLast = -1;
 function startCd(v){
@@ -749,7 +772,7 @@ function render(v){
   const tv = isTV(v); LASTV = v;
   document.body.classList.toggle('tvmode', tv);
   if(tv){ g.innerHTML = tvHTML(v); bindGame(v); drawTvQr(v); startCd(v); if(v.phase === 'end' && !(v.coopEnd && !v.coopEnd.win)) confetti(); afterFx(v); return; }
-  let h = `<div class="gtop"><button class="icon" id="g-exit" aria-label="Salir">${ic('close')}</button><span class="code">${esc(v.code)}</span><span style="flex:1"></span>${me.plays && v.phase!=='lobby' ? (v.coop ? livesHTML(v.coop.lives) : tokShort(me.tokens)) : ''}</div>`;
+  let h = `<div class="gtop"><button class="icon" id="g-exit" aria-label="Salir">${ic('close')}</button><span class="code">${esc(v.code)}</span><span style="flex:1"></span>${me.plays && v.phase!=='lobby' ? (v.coop ? livesHTML(v.coop.lives) : v.set.mode === 'puntos' ? `<span class="ptag"><b>${me.pts||0}</b> pts</span>${cardsTag((me.tl||[]).length)}` : cardsTag((me.tl||[]).length, v.set.goal) + tokShort(me.tokens)) : ''}</div>`;
   if(C && C.lost) h += `<div class="banner">Se cortó la conexión. Reconectando…</div>`;
 
   if(v.phase === 'lobby') h += lobbyHTML(v);
@@ -789,7 +812,7 @@ function tvBoardHTML(v){
   if(v.coop) return `<div class="tvboard"><div class="tbp"><span class="av" style="--avc:var(--mint)">${ic('check')}</span><div class="nm"><b>Equipo</b>${livesHTML(v.coop.lives)}</div><span class="ct">${v.coop.tl.length}<small>/${v.set.goal}</small></span><div class="bar"><i style="width:${Math.min(100,v.coop.tl.length/v.set.goal*100)}%"></i></div></div>
     ${v.players.filter(p=>p.plays).map(p=>`<div class="tbp ${v.cur && p.pid===v.cur.turn?'turn':''}">${avHTML(p.name, v.players.indexOf(p))}<div class="nm"><b>${esc(p.name)}${lvlTag(p)}</b></div></div>`).join('')}</div>`;
   const goal = v.set.goal, turn = v.cur && v.cur.turn, placed = v.cur ? v.cur.placed : [], multi = v.cur && !v.cur.turn && v.phase === 'place';
-  return `<div class="tvboard">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="tbp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div class="nm"><b>${esc(p.name)}${lvlTag(p)}</b>${tokShort(p.tokens)}</div>${multi ? `<span class="ok-dot ${placed.includes(p.pid)?'on':''}">${ic('check')}</span>` : ''}<span class="ct">${p.tl.length}<small>/${goal}</small></span><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div>`).join('')}</div>`;
+  return `<div class="tvboard">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="tbp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div class="nm"><b>${esc(p.name)}${lvlTag(p)}</b>${tokShort(p.tokens)}</div>${multi ? `<span class="ok-dot ${placed.includes(p.pid)?'on':''}">${ic('check')}</span>` : ''}${cardsTag(p.tl.length, goal, true)}<div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div>`).join('')}</div>`;
 }
 function roundTitle(v, tvMode){
   const cur = v.cur, ph = v.phase, me = v.me || {};
@@ -801,7 +824,7 @@ function roundTitle(v, tvMode){
   else if(ph === 'place'){
     if(cur.flash){ title = '¡Ronda relámpago!'; sub = 'El primero que acierte se lleva la carta'; }
     else if(tp){ title = mineTurn && !tvMode ? 'Tu turno' : 'Turno de '+tp.name; sub = v.coop ? (mineTurn && !tvMode ? 'Ubica la canción en la línea del equipo' : tp.name+' ubica la canción en la línea del equipo') : (mineTurn && !tvMode ? 'Ubica la canción en tu línea' : tp.name+' está ubicando la canción'); }
-    else { title = !tvMode && cur.mine != null ? 'Listo' : tvMode ? '¡Todos a la vez!' : 'Ubica la canción'; sub = `${cur.placed.length} de ${v.players.filter(p=>p.plays&&p.online).length} ya la ubicaron`; }
+    else { title = !tvMode && cur.mine != null ? 'Listo' : tvMode ? '¡Todos a la vez!' : 'Ubica la canción'; sub = `La carta es para el más rápido que acierte. ${cur.done.length} de ${v.players.filter(p=>p.plays&&p.online).length} ya respondieron`; }
   }
   else if(ph === 'challenge'){ title = !tvMode && mineTurn ? 'Los demás pueden desafiarte' : !tvMode ? '¿Desafías a '+tp.name+'?' : '¿Alguien desafía?'; sub = cur.turnSlot == null ? tp.name+' no alcanzó a ubicarla' : 'Si crees que se equivocó, elige otro lugar en su línea'; }
   else if(ph === 'reveal'){ title = 'Era de '+cur.song.y; sub = tvMode ? cur.song.t+', '+cur.song.a : v.set.mode === 'puntos' ? 'Canción '+cur.round+' de '+cur.rounds : 'Así quedó la ronda'; }
@@ -982,7 +1005,7 @@ function playHTML(v){
   if(ph === 'place'){
     if(cur.placing){
       const sel = UI.sel ?? cur.tent;
-      h += `<div class="howto">${ic('here')}<span>${sel==null ? (v.coop ? 'Toca dónde va la canción en la línea del equipo' : 'Toca dónde va la canción en tu línea') : 'Bien. Completa lo que falte y toca <b>Confirmar</b>'}</span></div>`;
+      h += `<div class="howto">${ic('here')}<span>${sel==null ? (v.coop ? 'Toca dónde va la canción en la línea del equipo' : 'Toca dónde va la canción en tu línea') : 'Bien. Si quieres, responde lo demás (es opcional) y toca <b>Confirmar</b>'}</span></div>`;
       if(cur.introOpen) h += `<div class="introbar">${ic('music')}<span>Suena solo la intro. Si la ubicas sin pedir más, ganas una ficha extra.</span></div>`;
       h += toolsHTML(v);
       if(cur.hint) h += `<div class="hintbar">${ic('help')}<span>Pista: es de los <b>${cur.hint.dec}</b>. Solo quedan los lugares posibles.</span></div>`;
@@ -991,7 +1014,7 @@ function playHTML(v){
       if(showAns) h += answersHTML(v, needAns ? 'need' : 'bonus');
       if(s.year || lvl === 'exp') h += yearHTML(v, lvl === 'exp');
       if(s.bet && !v.coop && me.tokens > 0) h += betHTML(v);
-      h += `<div class="sticky"><button class="main" id="g-place" ${sel==null?'disabled':''}>${ic('check')}${sel==null?'Elige un lugar':'Confirmar'}</button></div>`;
+      h += `<div class="sticky"><button class="main" id="g-place">${ic('check')}${sel==null?'Confirmar sin ubicarla':'Confirmar'}</button></div>`;
     } else if(me.plays && cur.placers.includes(me.pid)){
       h += `<div class="sec">${tlHTML(myTl, {tags:{[cur.mine]:{txt:cur.traded ? 'Canjeada' : 'Tu elección', cls:'c'}}})}</div>`;
       h += `<p class="mut" style="text-align:center">Listo. Esperando a los demás…</p>`;
@@ -1024,14 +1047,14 @@ function hostBarHTML(v){
     const msg = a.err === 'gesture' ? 'Este equipo necesita un toque para dejar sonar la música.' :
       a.err === 'nodev' ? 'Spotify no encuentra dónde sonar. Abre Spotify en el equipo donde quieres que suene (celular, computador, Chromecast o parlante) y reintenta.' :
       a.err === 'premium' ? 'Spotify solo deja controlar la música con una cuenta Premium.' : 'No se pudo poner la canción ('+a.err+').';
-    return `<div class="panel"><p>${esc(msg)}</p><div class="row"><button class="main" id="g-retry">${ic(a.err==='gesture'?'play':'redo')}${a.err==='gesture'?'Que suene':'Reintentar'}</button>${v.set.audio==='spotify'?`<button class="ghost" id="g-clips">Usar clips</button>`:''}</div></div>`;
+    return `<div class="panel"><p>${esc(msg)}</p><div class="row"><button class="main" id="g-retry">${ic(a.err==='gesture'?'play':'redo')}${a.err==='gesture'?'Que suene':'Reintentar'}</button>${v.set.audio==='spotify'?`<button class="ghost" id="g-clips">Esta en clip</button>`:''}</div></div>`;
   }
   if(ph === 'reveal'){
     const end = v.cur.over;
     const th = end ? '' : `<label class="fld themepick">Próxima ronda<select id="g-theme"><option value="">Normal</option>${Object.entries(THEMES).map(([k,t])=>`<option value="${k}" ${v.nextThemeKey===k?'selected':''}>${t}</option>`).join('')}</select></label>`;
     return `<div class="sticky stack" style="order:99">${th}<button class="main" id="g-next">${ic(end?'check':'next')}${end?'Ver el resultado':'Siguiente canción'}</button></div>`;
   }
-  if(['place','challenge'].includes(ph)) return `<div class="hostbar">${v.cur.introOpen ? `<button class="hot" id="g-more">${ic('play')}Más</button>` : `<button id="g-pp">${ic(a.playing?'pause':'play')}${a.playing?'Pausa':'Seguir'}</button>`}<button id="g-rs">${ic('redo')}Repetir</button>${ph==='place'?`<button id="g-swap">${ic('skip')}Otra</button>`:''}</div>`;
+  if(['place','challenge'].includes(ph)) return `<div class="hostbar">${v.cur.introOpen ? `<button class="hot" id="g-more">${ic('play')}Más</button>` : `<button id="g-pp">${ic(a.playing?'pause':'play')}${a.playing?'Pausa':'Seguir'}</button>`}<button id="g-rs">${ic('redo')}Repetir</button>${ph==='place'?`<button id="g-swap">${ic('skip')}Otra</button>`:''}</div><p class="srcnote">${a.kind === 'spotify' ? 'Sonando completa en Spotify' : v.set.audio === 'spotify' ? 'Esta canción va en clip de 30 s (Spotify no respondió)' : 'Clips de 30 s. Para canciones completas, elige Spotify en la sala'}</p>`;
   return '';
 }
 /* líneas de texto con el resultado de la ronda (teléfono y TV) */
@@ -1043,10 +1066,10 @@ function resultLines(v){
     shown.add(pid);
     const got = r.got.includes(pid), ok = r.ok[pid];
     if(r.traded && r.traded[pid]) return L.push(['ok', `${n(pid)} canjeó fichas por la carta${why(pid)}`]);
-    if(got) return L.push(['ok', role === 'chal' ? `${n(pid)} desafió bien y se roba la carta${why(pid)}` : cur.flash ? `${n(pid)} fue el más rápido y se la lleva${why(pid)}` : v.coop ? `${n(pid)} acertó: la carta va a la línea del equipo${why(pid)}` : `${n(pid)} acertó y se queda con la carta${why(pid)}`]);
-    if(ok == null) return L.push(['bad', `${n(pid)} no alcanzó a ubicarla${why(pid)}`]);
+    if(got) return L.push(['ok', role === 'chal' ? `${n(pid)} desafió bien y se roba la carta${why(pid)}` : r.race ? `${n(pid)} acertó primero y se lleva la carta${why(pid)}` : v.coop ? `${n(pid)} acertó: la carta va a la línea del equipo${why(pid)}` : `${n(pid)} acertó y se queda con la carta${why(pid)}`]);
+    if(ok == null) return L.push(['bad', (r.passed && r.passed[pid]) ? `${n(pid)} prefirió no ubicarla${why(pid)}` : `${n(pid)} no alcanzó a ubicarla${why(pid)}`]);
     if(ok && r.miss[pid]) return L.push(['bad', `${n(pid)} la ubicó bien, pero ${r.miss[pid]}${why(pid)}`]);
-    if(ok && cur.flash) return L.push(['bad', `${n(pid)} acertó, pero alguien fue más rápido${why(pid)}`]);
+    if(ok && r.race) return L.push(['bad', r.got[0] ? `${n(pid)} acertó, pero ${n(r.got[0])} fue más rápido${why(pid)}` : `${n(pid)} acertó${why(pid)}`]);
     L.push(['bad', role === 'chal' ? `${n(pid)} desafió y perdió su ficha${why(pid)}` : `${n(pid)} se equivocó${why(pid)}`]);
   };
   cur.placers.forEach(pid => one(pid, 'turn'));
@@ -1105,7 +1128,7 @@ function revealHTML(v){
   let verdict = '';
   if(v.coop){ verdict = r.got.length ? `<div class="verdict ok">¡Bien, equipo!</div>` : `<div class="verdict bad">¡Nooo!</div>`; }
   else if(me.plays){ const tried = r.ok[me.pid] != null, got = r.got.includes(me.pid);
-    verdict = got ? `<div class="verdict ok">${r.stolen ? '¡Robada!' : cur.flash ? '¡El más rápido!' : '¡Bien ahí!'}</div>` : tried ? `<div class="verdict bad">${r.ok[me.pid] && r.miss[me.pid] ? '¡Casi!' : '¡Nooo!'}</div>` : ''; }
+    verdict = got ? `<div class="verdict ok">${r.stolen ? '¡Robada!' : cur.flash ? '¡El más rápido!' : '¡Bien ahí!'}</div>` : tried ? `<div class="verdict bad">${r.ok[me.pid] && r.miss[me.pid] ? '¡Casi!' : r.ok[me.pid] && r.race ? '¡Te ganaron!' : '¡Nooo!'}</div>` : ''; }
   let h = verdict + `<div class="reveal"><div class="art" ${s.art?`style="background-image:url('${esc(s.art)}')"`:''}>${s.art?'':ic('music')}</div><div><div class="y" data-odo="${s.y}">${s.y}</div><div class="t">${esc(s.t)}</div><div class="a">${esc(s.a)}</div></div></div>`;
   h += `<div class="res">${resultLines(v).map(([c,t])=>`<div class="${c}">${ic(c==='ok'?'check':c==='bad'?'close':'music')}<span>${esc(t)}</span></div>`).join('')}</div>`;
   if(cur.over && !v.coop) h += `<div class="panel"><h3>${esc(cur.winners.map(pid=>pName(v,pid)).join(' y '))} llegó a la meta</h3></div>`;
@@ -1127,7 +1150,7 @@ function boardHTML(v){
   if(v.set.mode === 'puntos') return `<div class="sec"><h3>Marcador</h3>${ptsBoard(v)}</div>`;
   if(v.coop) return `<div class="sec"><h3>Equipo</h3><div class="board"><div class="bp"><div style="flex:1"><div class="row" style="gap:8px"><span class="n">Línea del equipo</span>${livesHTML(v.coop.lives)}<span class="c" style="flex:0 0 auto">${v.coop.tl.length}/${v.set.goal}</span></div><div class="bar"><i style="width:${Math.min(100,v.coop.tl.length/v.set.goal*100)}%"></i></div></div></div></div></div>`;
   const goal = v.set.goal, turn = v.cur && v.cur.turn;
-  return `<div class="sec"><h3>Marcador</h3><div class="board">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="bp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}${lvlTag(p)}</span>${tokShort(p.tokens)}<span class="c" style="flex:0 0 auto">${p.tl.length}/${goal}</span></div><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div></div>`).join('')}</div></div>`;
+  return `<div class="sec"><h3>Marcador</h3>${legendHTML(v)}<div class="board">${v.players.filter(p=>p.plays).sort((a,b)=>b.tl.length-a.tl.length).map(p => `<div class="bp ${p.pid===turn?'turn':''} ${p.online?'':'off'}">${avHTML(p.name, v.players.indexOf(p))}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="n">${esc(p.name)}${isMe(v,p.pid)?' (tú)':''}${lvlTag(p)}</span>${cardsTag(p.tl.length, goal)}${tokShort(p.tokens)}</div><div class="bar"><i style="width:${Math.min(100,p.tl.length/goal*100)}%"></i></div></div></div>`).join('')}</div></div>`;
 }
 function endHTML(v){
   let h;
@@ -1143,7 +1166,7 @@ function endHTML(v){
   } else {
     const r = v.rank || [], w = r[0];
     h = `<div class="panel podium"><svg class="i crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></svg><p class="mut">Gana</p><div class="w">${esc(w ? w.name : '—')}</div><p class="mut">${w ? `${w.n} cartas en la línea` : ''}</p></div>`;
-    h += `<div class="board">${r.map((p,i)=>`<div class="bp"><span class="c" style="width:24px">${i+1}</span>${avHTML(p.name, v.players.findIndex(x=>x.pid===p.pid))}<span class="n">${esc(p.name)}</span>${tokShort(p.tokens)}<span class="c">${p.n}</span></div>`).join('')}</div>`;
+    h += `<div class="board">${r.map((p,i)=>`<div class="bp"><span class="c" style="width:24px">${i+1}</span>${avHTML(p.name, v.players.findIndex(x=>x.pid===p.pid))}<span class="n">${esc(p.name)}</span>${cardsTag(p.n, 0, true)}</div>`).join('')}</div>`;
     const mine = v.players.find(p=>isMe(v,p.pid));
     if(mine && mine.tl.length) h += `<div class="sec"><h3>Tu línea de tiempo</h3>${tlHTML(mine.tl)}</div>`;
   }
@@ -1157,7 +1180,7 @@ function bindGame(v){
   document.querySelectorAll('[data-slot]').forEach(e => e.onclick = () => { UI.sel = +e.dataset.slot; if(v.phase === 'place') send({t:'sel', slot:UI.sel}); render(v); vibrate(15); SFX.init(); SFX.tick(); });
   on('#g-unsel', () => { UI.sel = null; send({t:'sel', slot:-1}); v.cur.tent = null; render(v); });
   on('#g-yclear', () => { UI.ans.y = null; send({t:'sel', y:-1}); render(v); });
-  on('#g-place', () => { const sel = UI.sel ?? (v.cur && v.cur.tent); if(sel == null && v.set.mode !== 'puntos') return; const my = Object.assign({}, v.cur.my, UI.ans);
+  on('#g-place', () => { const sel = UI.sel ?? (v.cur && v.cur.tent); if(sel == null && v.set.mode !== 'puntos' && !confirm('¿Confirmar sin ubicar la canción? Así no puedes ganar la carta.')) return; const my = Object.assign({}, v.cur.my, UI.ans);
     send({t:'place', slot:sel, a:my.a, ti:my.t, y:my.y, bet:my.bet}); });
   on('#g-chal', () => { if(UI.sel == null) return; send({t:'chal', slot:UI.sel}); UI.sel = null; });
   on('#g-pass', () => send({t:'pass'}));

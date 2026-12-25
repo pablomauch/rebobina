@@ -41,3 +41,10 @@ Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`.
 ## Novedades v2.2.0
 - La app siempre abre con el botón "Toca para entrar", también instalada en la pantalla de inicio.
 - Al tocarlo suena un remix con canciones reales: un éxito por época (70, 80, latino, actual), cortados como DJ con frenazo de cinta y en sintonía con el video. Cambia en cada apertura y usa los clips oficiales de 30 s, los mismos del juego. Es audio de verdad, así que en iPhone suena aunque el equipo esté en silencio.
+
+## Novedades v2.3.0
+- En "A la vez" la carta es para una sola persona: la que acierta más rápido.
+- Marcador claro: carta = cartas ganadas (la meta), ficha = fichas para desafiar o usar ayudas, cada una con su número.
+- El encabezado con el tiempo queda fijo arriba al bajar por la pantalla.
+- Todo es opcional: se puede confirmar sin ubicar la canción ni contestar artista, título o año.
+- Spotify: si falla una canción (equipo dormido, sin respuesta), solo esa suena en clip y la siguiente vuelve a Spotify; busca solo otro equipo con Spotify abierto y avisa qué pasó.

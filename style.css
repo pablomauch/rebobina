@@ -174,9 +174,19 @@ label.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--
 #game{display:flex;flex-direction:column;gap:14px}
 .gtop{display:flex;align-items:center;gap:10px}
 .code{font-weight:850;font-stretch:72%;font-size:20px;letter-spacing:.14em;padding:5px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--glass)}
-.tok{display:inline-flex;gap:3px;align-items:center}
-.tok i{width:21px;height:21px;display:inline-block;background:url(assets/chip.webp) center/contain no-repeat;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))}
-.tok i.x{background:none;border:1.5px dashed var(--line2);border-radius:50%;width:19px;height:19px;filter:none}
+.tok,.cc{display:inline-flex;gap:5px;align-items:center;flex:0 0 auto}
+.tok i{width:20px;height:20px;display:inline-block;background:url(assets/chip.webp) center/contain no-repeat;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))}
+.tok b,.cc b{font-family:var(--sans);font-weight:800;font-stretch:80%;font-size:19px;line-height:1;color:var(--paper)}
+.tok b{font-size:16px;color:var(--mut)}
+.cc i{width:17px;height:23px;display:inline-block;border-radius:3px;background:url(assets/card-front-s.webp) left center/cover;transform:rotate(-14deg);box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 0 0 1px rgba(0,0,0,.12);margin:0 3px}
+.cc b small{font-size:.68em;color:var(--mut);font-weight:700;margin-left:1px}
+.cc.big i{width:24px;height:32px}
+.cc.big b{font-size:30px}
+.gtop .cc,.gtop .tok{background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:6px 12px 6px 8px}
+.ptag{font-family:var(--sans);font-stretch:80%;font-size:17px;font-weight:700;color:var(--mut)}.ptag b{color:var(--paper);font-size:21px}
+.legend{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin:-4px 0 10px}.legend .tok{margin-left:10px}
+.srcnote{font-size:12.5px;color:var(--mut);text-align:center;margin:6px 0 0}
+
 .status{display:flex;align-items:center;gap:14px;padding:12px 16px 12px 12px;border-radius:18px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .status .vinyl{--sz:56px}
 .status .who{flex:1;min-width:0}
@@ -400,3 +410,6 @@ body.tvmode #app{max-width:none;padding:22px 34px}
 #ptr.ready{color:var(--gold)}
 #ptr.busy svg{animation:spin .9s linear infinite}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}#turnfx{display:none!important}}
+/* el encabezado con el tiempo queda fijo arriba al bajar por la pantalla */
+.status{position:sticky;top:calc(env(safe-area-inset-top) + 6px);z-index:30}
+.status:not(.mine):not(.flash){background:rgba(30,17,10,.9)}
