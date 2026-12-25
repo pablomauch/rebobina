@@ -2,7 +2,7 @@
    Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -1383,7 +1383,7 @@ async function checkUpdate(){
   const q = new URLSearchParams(location.search);
   if(q.get('sala')){ $('#j-code').value = q.get('sala').toUpperCase().slice(0,4); show('join'); }
   else if(q.get('code') || q.get('error')) show('home');
-  else if(IS_STANDALONE || q.get('app')){ const sp = $('#splash'); sp.classList.add('on'); show('home');
+  else if(q.get('app')){ const sp = $('#splash'); sp.classList.add('on'); show('home');
     setTimeout(()=>{ sp.classList.add('out'); setTimeout(()=>sp.classList.remove('on','out'), 460); }, 1300); }
   else show('landing');
   SP.handleRedirect().then(was => { if(was) openSettings(); });
@@ -1426,29 +1426,34 @@ const IS = {
     this.master = null; this.nodes.forEach(n => { try{ n.stop(SFX.ctx.currentTime + .45); }catch(e){} }); this.nodes = []; }
 };
 let introOn = false;
+const IA = new Audio('assets/intro.mp3'); IA.preload = 'auto';
+const IAstop = () => { try{ IA.pause(); IA.currentTime = 0; }catch(e){} };
 const anim = (el, kf, o) => el.animate(kf, Object.assign({fill:'both', easing:'cubic-bezier(.22,.8,.24,1)'}, o));
 async function hasIntroVideo(){ try{ const r = await fetch('assets/intro.mp4', {method:'HEAD', cache:'no-store'}); return r.ok && /video/.test(r.headers.get('content-type')||'video'); }catch(e){ return false; } }
 async function runIntro(){
   if(introOn) return; introOn = true;
+  try{ if(navigator.audioSession) navigator.audioSession.type = 'playback'; }catch(e){}  // iPhone: que suene aunque esté en silencio
+  try{ IA.currentTime = 0; IA.play().catch(()=>{}); }catch(e){}
   SFX.init(); AU.unlock(); keepAwake(true);
   const box = $('#intro'), st = $('#in-stage'); st.innerHTML = ''; box.classList.add('on');
   let done = false;
-  const finish = () => { if(done) return; done = true; IS.stop(); const vl = $('#in-veil'); vl.style.opacity = 1;
+  const finish = () => { if(done) return; done = true; IAstop(); const vl = $('#in-veil'); vl.style.opacity = 1;
     setTimeout(() => { box.classList.remove('on'); vl.style.opacity = 0; st.innerHTML = ''; introOn = false; show('home'); keepAwake(false); }, 460); };
   $('#in-skip').onclick = finish;
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){ finish(); return; }
-  IS.start();
+  const T0 = performance.now();
   if(innerWidth <= innerHeight && await hasIntroVideo()){
     const v = document.createElement('video'); v.src = 'assets/intro.mp4'; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; st.appendChild(v);
+    v.onplaying = () => { try{ if(Math.abs(IA.currentTime - v.currentTime) > .12) IA.currentTime = v.currentTime; }catch(e){} };
     // la intro dura lo que dura el video: el logotipo aparece sobre el final y se cierra al terminar
     let logo = false; const showLogo = () => { if(logo) return; logo = true; logoIn(st); };
     v.ontimeupdate = () => { if(v.duration && v.currentTime > v.duration - 2.6) showLogo(); };
     v.onended = () => { showLogo(); setTimeout(finish, 350); };
     setTimeout(() => { showLogo(); setTimeout(finish, 900); }, 11000);
-    v.play().catch(() => { v.remove(); codeIntro(st, () => outro(st, finish)); });
+    v.play().catch(() => { v.remove(); codeIntro(st, () => outro(st, finish, T0)); });
     return;
   }
-  codeIntro(st, () => outro(st, finish));
+  codeIntro(st, () => outro(st, finish, T0));
 }
 /* intro dibujada con las fotos: el vinilo sale de la funda, cae en el tocadiscos y baja la aguja */
 function codeIntro(st, next){
@@ -1477,15 +1482,17 @@ function logoIn(st, delay=0){
   const lg = document.createElement('div'); lg.className = 'logo'; lg.innerHTML = '<div class="wordmark">Rebobina<span class="dot">.</span></div><p>La línea del tiempo de la música</p>'; st.appendChild(lg);
   anim(lg, [{opacity:0, transform:'translateY(18px)', filter:'blur(6px)'}, {opacity:1, transform:'none', filter:'blur(0)'}], {duration:900, delay});
 }
-function outro(st, finish){
+// en la intro dibujada (TV/PC) el logotipo cae en el golpe final del remix (6,45 s) y termina con la música (9 s)
+function outro(st, finish, T0 = performance.now()){
+  const el = () => performance.now() - T0;
   const fan = document.createElement('div'); fan.className = 'fan'; st.appendChild(fan);
   const picks = [1969, 1984, 1999, 2011, 2024].map(y => BANK.filter(s => s.y === y)[0] || shuffle(BANK)[0]);
   picks.forEach((s, i) => { const d = document.createElement('div'); d.innerHTML = cardHTML(s); const card = d.firstChild; fan.appendChild(card);
     const a = (i-2)*11, w = Math.min(innerWidth*.56, 330);
     anim(card, [{transform:`translate(-50%,60vh) rotate(${a*2}deg)`, opacity:0}, {transform:`translate(calc(-50% + ${(i-2)*w*.2}px), ${Math.abs(i-2)*10}px) rotate(${a}deg)`, opacity:1}],
       {duration:900, delay:i*110, easing:'cubic-bezier(.2,.9,.25,1.05)'}); });
-  logoIn(st, 700);
-  setTimeout(finish, 2600);
+  logoIn(st, Math.max(0, 6300 - el()));
+  setTimeout(finish, Math.max(2600, 9000 - el()));
 }
 function dealHome(){
   const el = $('#mini-tl'); if(!el) return;

@@ -37,3 +37,7 @@ Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`.
 - Diseño "objetos reales": mesa de nogal, tocadiscos, vinilos, cartas de cartón y fichas metálicas.
 - Pantalla de entrada (toca para entrar) e intro animada de unos 5 segundos. En pantallas verticales se usa el video `assets/intro.mp4` (la intro dura lo que dura el video); en TV y PC, la intro animada con las fotos.
 - En Ajustes, desliza hacia abajo (o toca "Buscar actualización") para instalar una versión nueva.
+
+## Novedades v2.1.0
+- La app siempre abre con el botón "Toca para entrar", también instalada en la pantalla de inicio.
+- Al tocarlo suena un remix original de 9 s (`assets/intro.mp3`, generado con `tools/remix.py`): soul/funk, scratch, synthpop de los 80, rebobinado, reggaetón y golpe final con el logotipo. Es un archivo de audio real, así que en iPhone suena aunque el equipo esté en silencio.
