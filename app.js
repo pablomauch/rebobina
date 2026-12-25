@@ -2,7 +2,7 @@
    Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '1.5.0';
+const VERSION = '2.0.0';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -33,8 +33,8 @@ const IC = {
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]||''}</svg>`;
 const decCol = y => `var(--d${y<1960?50:y<1970?60:y<1980?70:y<1990?80:y<2000?90:y<2010?'00':y<2020?10:20})`;
-function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on', s.id==='s-'+id)); $('#app').classList.toggle('wide', id==='landing'); window.scrollTo(0,0); if(id==='home') dealHome(); }
-const AVC = ['var(--sun)','var(--pink)','var(--mint)','var(--sky)','var(--orange)','var(--lilac)','#a6e34a','#ff9ecb'];
+function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on', s.id==='s-'+id)); window.scrollTo(0,0); if(id==='home') dealHome(); }
+const AVC = ['#b8402a','#b08a36','#3d7a6a','#2f5d7c','#7a3e6b','#8a5a2b','#5f7a34','#9a4d5e'];
 const avHTML = (name, i) => `<span class="av" style="--avc:${AVC[i % AVC.length]}">${esc((name||'?').trim().charAt(0).toUpperCase())}</span>`;
 const IS_STANDALONE = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 
@@ -843,10 +843,10 @@ function tvHTML(v){
   } else if(tp){
     const tags = {}; if(ph !== 'place' && cur.turnSlot != null) tags[cur.turnSlot] = {txt:esc(tp.name)+' la puso aquí', cls:'c'};
     (cur.chal||[]).forEach(x => tags[x.slot] = {txt:ic('swords')+esc(pName(v,x.pid)), cls:'c'});
-    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">${cur.introOpen ? 'Solo la intro… ¿en qué año va?' : 'Suena una canción. ¿En qué año va?'}</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
+    main += `<div class="tvnow">${ttHTML(ph!=='loading', 'clamp(230px,21vw,360px)')}<div><p class="mut">${cur.introOpen ? 'Solo la intro… ¿en qué año va?' : 'Suena una canción. ¿En qué año va?'}</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
     main += `<div class="tvline big"><h3>${v.coop ? 'Línea del equipo' : avHTML(tp.name, v.players.indexOf(tp))+'Línea de '+esc(tp.name)}</h3>${tlRowHTML(v.coop ? v.coop.tl : tp.tl, {tags, gaps:true})}</div>`;
   } else {
-    main += `<div class="tvnow"><div class="vinyl ${ph==='loading'?'':'spin'}"><div class="lbl"><b>R</b></div></div><div><p class="mut">${v.set.mode === 'puntos' ? 'Ubicación, artista, título y año: cada acierto suma, cada error resta' : cur.flash ? '¡Rápido! El primero que acierte se la lleva' : 'Cada uno ubica la canción en su propia línea'}</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
+    main += `<div class="tvnow">${ttHTML(ph!=='loading', 'clamp(230px,21vw,360px)')}<div><p class="mut">${v.set.mode === 'puntos' ? 'Ubicación, artista, título y año: cada acierto suma, cada error resta' : cur.flash ? '¡Rápido! El primero que acierte se la lleva' : 'Cada uno ubica la canción en su propia línea'}</p><div class="eq"><i></i><i></i><i></i><i></i></div></div></div>`;
     v.players.filter(p=>p.plays).forEach(p => { main += `<div class="tvline"><h3>${avHTML(p.name, v.players.indexOf(p))}${esc(p.name)}${(v.set.mode === 'puntos' ? cur.done : cur.placed).includes(p.pid)?` <span class="okt">${v.set.mode === 'puntos' ? 'ya respondió' : 'ya la ubicó'}</span>`:''}</h3>${tlRowHTML(p.tl)}</div>`; });
   }
   h += `<div class="tvgrid"><div class="tvmain">${main}</div><div class="tvside">${tvBoardHTML(v)}${v.isHost ? hostBarHTML(v) : ''}</div></div>`;
@@ -1206,7 +1206,7 @@ function confetti(n){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.confetti')) return;
   const c = document.createElement('canvas'); c.className = 'confetti'; document.body.appendChild(c);
   const W = c.width = innerWidth, Hh = c.height = innerHeight, x = c.getContext('2d');
-  const cols = ['#ffd23f','#ff3d7f','#3ee6b5','#5ab4ff','#ff7a2f','#b18cff','#fff4e0'];
+  const cols = ['#d9371e','#d2ab55','#f2e8d6','#1d1712','#e6d6bb','#a8240f','#f4ebdc'];
   const ps = Array.from({length:n||140}, () => ({x:Math.random()*W, y:-20-Math.random()*Hh*.5, vx:(Math.random()-.5)*3, vy:2+Math.random()*3, r:Math.random()*6.3, w:6+Math.random()*6, c:cols[Math.random()*cols.length|0]}));
   let f = 0; (function step(){ x.clearRect(0,0,W,Hh); ps.forEach(p=>{ p.x+=p.vx; p.y+=p.vy; p.r+=.1; x.save(); x.translate(p.x,p.y); x.rotate(p.r); x.fillStyle=p.c; x.fillRect(-p.w/2,-3,p.w,6); x.restore(); });
     if(++f < 200) requestAnimationFrame(step); else c.remove(); })();
@@ -1316,13 +1316,49 @@ function openSettings(){
     <button class="main" id="st-in">${ic('music')}Conectar Spotify</button>`;
   h += `</div>`;
   h += `<div class="panel"><h3>Historial</h3><p class="mut small">Las canciones que ya sonaron quedan al final del mazo, para que no se repitan. Llevas ${Object.keys(seen).length} escuchadas.</p><button class="ghost" id="st-clear">Borrar historial</button></div>`;
-  h += `<div class="panel"><p class="mut small">Rebobina versión ${VERSION}. Banco de ${BANK.length} canciones.</p></div>`;
+  h += `<div class="panel"><p>Rebobina versión <b>${VERSION}</b>. Banco de ${BANK.length} canciones.</p><p class="mut small">Para buscar una versión nueva, desliza esta pantalla hacia abajo o toca el botón.</p><button class="ghost" id="st-upd">${ic('redo')}Buscar actualización</button></div>`;
   $('#settings').innerHTML = h; show('settings');
   const on = (id,f)=>{ const e=$(id); if(e) e.onclick=f; };
+  on('#st-upd', checkUpdate);
   on('#st-in', () => { LS.set('spcid', $('#st-cid').value.trim()); SP.login(); });
   on('#st-out', () => { SP.logout(); openSettings(); });
   on('#st-clear', () => { if(confirm('¿Borrar el historial de canciones escuchadas?')){ seen = {}; LS.set('seen', seen); toast('Historial borrado'); openSettings(); } });
 }
+
+/* ====================== ACTUALIZACIÓN (deslizar hacia abajo en Ajustes) ====================== */
+const vNum = v => String(v).split('.').map(n => +n||0).reduce((a,n) => a*1000 + n, 0);
+let updating = false;
+async function checkUpdate(){
+  if(updating) return; updating = true;
+  const ind = $('#ptr'); if(ind){ ind.classList.add('busy'); ind.querySelector('span').textContent = 'Buscando actualización…'; }
+  try{
+    const txt = await (await fetch('app.js?v=' + Date.now(), {cache:'no-store'})).text();
+    const m = txt.match(/const VERSION = '([\d.]+)'/), nv = m ? m[1] : null;
+    if(nv && vNum(nv) > vNum(VERSION)){
+      toast('Instalando la versión ' + nv + '…', 4000);
+      try{ const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if(reg) await reg.update(); }catch(e){}
+      try{ for(const k of await caches.keys()) await caches.delete(k); }catch(e){}
+      setTimeout(() => location.reload(), 700);
+      return;
+    }
+    toast(nv ? 'Ya tienes la última versión (' + VERSION + ')' : 'No pude revisar: ¿hay internet?');
+  }catch(e){ toast('No pude revisar: ¿hay internet?'); }
+  finally{ updating = false; if(ind){ ind.classList.remove('busy'); ind.style.height = '0px'; } }
+}
+(function pullToRefresh(){
+  let y0 = null, dy = 0;
+  const scr = () => $('#s-settings');
+  const ind = document.createElement('div'); ind.id = 'ptr'; ind.innerHTML = `${ic('redo')}<span>Desliza para buscar actualización</span>`;
+  document.addEventListener('DOMContentLoaded', () => {}, {once:true});
+  const attach = () => { const s = scr(); if(s && !s.querySelector('#ptr')) s.insertBefore(ind, s.firstChild); };
+  attach();
+  addEventListener('touchstart', e => { if(!scr().classList.contains('on') || scrollY > 0 || updating) return; y0 = e.touches[0].clientY; dy = 0; ind.style.transition = 'none'; }, {passive:true});
+  addEventListener('touchmove', e => { if(y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); const h = Math.min(90, dy*.5);
+    ind.style.height = h + 'px'; ind.classList.toggle('ready', h >= 64); ind.querySelector('span').textContent = h >= 64 ? 'Suelta para buscar actualización' : 'Desliza para buscar actualización';
+    ind.querySelector('svg').style.transform = `rotate(${h*4}deg)`; }, {passive:true});
+  addEventListener('touchend', () => { if(y0 == null) return; y0 = null; ind.style.transition = '';
+    if(Math.min(90, dy*.5) >= 64){ ind.style.height = '56px'; checkUpdate(); } else ind.style.height = '0px'; });
+})();
 
 /* ====================== arranque ====================== */
 (function init(){
@@ -1332,12 +1368,7 @@ function openSettings(){
   $('#b-settings').innerHTML = ic('gear')+'Ajustes';
   $('#b-help').innerHTML = ic('help')+'Ayuda';
   $('#ver').textContent = 'Versión '+VERSION+'. '+BANK.length+' canciones';
-  $('#l-ver').textContent = 'Versión '+VERSION;
-  $('#l-count').textContent = `${BANK.length} canciones chilenas, latinas e internacionales, y tus propias playlists de Spotify.`;
-  $('#l-play').innerHTML = ic('play')+'Jugar ahora'; $('#l-play2').innerHTML = ic('play')+'Entrar a la app';
-  $('#l-play').onclick = $('#l-play2').onclick = () => { SFX.init(); SFX.coin(); show('home'); };
-  $('#l-how').onclick = () => $('#l-steps').scrollIntoView({behavior:'smooth'});
-  buildLanding();
+  const ent = $('#l-enter'); ent.onclick = runIntro; ent.onkeydown = e => { if(e.key === 'Enter' || e.key === ' ') runIntro(); };
   document.querySelectorAll('[data-back]').forEach(b => { b.innerHTML = ic('back'); b.onclick = () => show('home'); });
   $('#dk-back').innerHTML = ic('back'); $('#dk-back').onclick = () => { renderDecks(); show('decks'); };
   const nm = LS.get('name',''); $('#c-name').value = nm; $('#j-name').value = nm;
@@ -1360,16 +1391,94 @@ function openSettings(){
 })();
 
 /* ====================== landing ====================== */
-function buildLanding(){
-  const w = $('#l-word'); w.innerHTML = [...'Rebobina'].map((c,i)=>`<span class="ch" style="animation-delay:${.35+i*.07}s">${c}</span>`).join('');
-  const pick = shuffle(BANK).slice(0, 24).map((s,i) => cardHTML(s, '', `--r:${(i%2?1:-1)*(1+Math.random()*2).toFixed(1)}deg`));
-  const half = n => pick.slice(n, n+12).join('');
-  $('#mq1').innerHTML = half(0) + half(0); $('#mq2').innerHTML = half(12) + half(12);
-  const hero = document.querySelector('.hero');
-  [1958,1969,1977,1985,1991,2004,2013,2024].forEach((y,i) => { const f = document.createElement('span'); f.className = 'floaty'; f.textContent = y;
-    f.style.cssText = `left:${6+((i*37)%86)}%;top:${10+((i*53)%70)}%;--r:${(i%2?1:-1)*8}deg;animation-delay:${i*.9}s;color:${['#ffd23f','#ff3d7f','#3ee6b5','#5ab4ff'][i%4]}`; hero.appendChild(f); });
-  const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if(e.isIntersecting){ e.target.classList.add('seen'); io.unobserve(e.target); } }), {threshold:.05}) : null;
-  document.querySelectorAll('.reveal-on-scroll').forEach(e => io ? io.observe(e) : e.classList.add('seen'));
+/* ====================== ENTRADA E INTRO ====================== */
+const ttHTML = (play, w, art) => `<div class="tdeck ${play?'play':''}" ${w?`style="--w:${w}"`:''}><img class="body" src="assets/turntable.webp" alt=""><div class="rec"><div class="lbl" ${art?`style="background-image:url('${esc(art)}')"`:''}></div></div><img class="arm" src="assets/arm.webp" alt=""></div>`;
+/* sonido de la intro: aguja que cae, crujido del vinilo y un groove suave, todo sintetizado (no pesa nada) */
+const IS = {
+  nodes:[], master:null,
+  noise(ctx, secs){ const b = ctx.createBuffer(1, ctx.sampleRate*secs, ctx.sampleRate), d = b.getChannelData(0); for(let i=0;i<d.length;i++) d[i] = Math.random()*2-1; return b; },
+  start(){
+    SFX.init(); const c = SFX.ctx; if(!c) return; this.stop();
+    const m = this.master = c.createGain(); m.gain.value = .9; m.connect(c.destination);
+    const t0 = c.currentTime;
+    // crujido: chasquidos dispersos + siseo
+    const cr = c.createBufferSource(), cb = c.createBuffer(1, c.sampleRate*8, c.sampleRate), cd = cb.getChannelData(0);
+    for(let i=0;i<cd.length;i++){ cd[i] = (Math.random()*2-1)*.012 + (Math.random() < .0009 ? (Math.random()*2-1)*.7 : 0); }
+    cr.buffer = cb; const bp = c.createBiquadFilter(); bp.type = 'highpass'; bp.frequency.value = 1200; const cg = c.createGain(); cg.gain.value = .5;
+    cr.connect(bp); bp.connect(cg); cg.connect(m); cr.start(t0 + 2.95); this.nodes.push(cr);
+    // la aguja que toca el disco
+    const th = c.createBufferSource(); th.buffer = this.noise(c, .2); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 220; const tg = c.createGain();
+    tg.gain.setValueAtTime(0, t0 + 2.9); tg.gain.linearRampToValueAtTime(.9, t0 + 2.91); tg.gain.exponentialRampToValueAtTime(.001, t0 + 3.1);
+    th.connect(lp); lp.connect(tg); tg.connect(m); th.start(t0 + 2.9); this.nodes.push(th);
+    // groove: bombo, contratiempo y acordes cálidos (La menor 7, Fa maj7) a 96 bpm
+    const beat = 60/96, start = t0 + 3.15;
+    for(let i=0;i<10;i++){ const t = start + i*beat;
+      const k = c.createOscillator(), kg = c.createGain(); k.frequency.setValueAtTime(110, t); k.frequency.exponentialRampToValueAtTime(42, t+.18);
+      kg.gain.setValueAtTime(.55, t); kg.gain.exponentialRampToValueAtTime(.001, t+.3); k.connect(kg); kg.connect(m); k.start(t); k.stop(t+.32); this.nodes.push(k);
+      const h = c.createBufferSource(); h.buffer = this.noise(c, .05); const hf = c.createBiquadFilter(); hf.type = 'highpass'; hf.frequency.value = 7000; const hg = c.createGain();
+      hg.gain.setValueAtTime(.08, t+beat/2); hg.gain.exponentialRampToValueAtTime(.001, t+beat/2+.05); h.connect(hf); hf.connect(hg); hg.connect(m); h.start(t+beat/2); this.nodes.push(h); }
+    [[220,261.6,329.6,392],[174.6,220,261.6,329.6]].forEach((ch, j) => { const t = start + j*beat*4;
+      ch.forEach(f => { const o = c.createOscillator(), g = c.createGain(), f2 = c.createBiquadFilter(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = (Math.random()-.5)*8;
+        f2.type = 'lowpass'; f2.frequency.value = 1400; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.045, t+.25); g.gain.linearRampToValueAtTime(.03, t+beat*3.5); g.gain.linearRampToValueAtTime(0, t+beat*4.2);
+        o.connect(f2); f2.connect(g); g.connect(m); o.start(t); o.stop(t+beat*4.3); this.nodes.push(o); }); });
+  },
+  stop(){ const c = SFX.ctx; if(this.master && c){ const m = this.master; m.gain.cancelScheduledValues(c.currentTime); m.gain.setValueAtTime(m.gain.value, c.currentTime); m.gain.linearRampToValueAtTime(0, c.currentTime + .4); setTimeout(() => { try{ m.disconnect(); }catch(e){} }, 500); }
+    this.master = null; this.nodes.forEach(n => { try{ n.stop(SFX.ctx.currentTime + .45); }catch(e){} }); this.nodes = []; }
+};
+let introOn = false;
+const anim = (el, kf, o) => el.animate(kf, Object.assign({fill:'both', easing:'cubic-bezier(.22,.8,.24,1)'}, o));
+async function hasIntroVideo(){ try{ const r = await fetch('assets/intro.mp4', {method:'HEAD', cache:'no-store'}); return r.ok && /video/.test(r.headers.get('content-type')||'video'); }catch(e){ return false; } }
+async function runIntro(){
+  if(introOn) return; introOn = true;
+  SFX.init(); AU.unlock(); keepAwake(true);
+  const box = $('#intro'), st = $('#in-stage'); st.innerHTML = ''; box.classList.add('on');
+  let done = false;
+  const finish = () => { if(done) return; done = true; IS.stop(); const vl = $('#in-veil'); vl.style.opacity = 1;
+    setTimeout(() => { box.classList.remove('on'); vl.style.opacity = 0; st.innerHTML = ''; introOn = false; show('home'); keepAwake(false); }, 460); };
+  $('#in-skip').onclick = finish;
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){ finish(); return; }
+  IS.start();
+  if(await hasIntroVideo()){
+    const v = document.createElement('video'); v.src = 'assets/intro.mp4'; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; st.appendChild(v);
+    let out = false; const go = () => { if(out) return; out = true; outro(st, finish); };
+    v.onended = go; setTimeout(go, 6500); v.play().catch(go);
+    return;
+  }
+  codeIntro(st, () => outro(st, finish));
+}
+/* intro dibujada con las fotos: el vinilo sale de la funda, cae en el tocadiscos y baja la aguja */
+function codeIntro(st, next){
+  const W = innerWidth, Hh = innerHeight, land = W > Hh;
+  const sl = document.createElement('div'); sl.className = 'sleeve'; st.appendChild(sl);
+  // posición del disco dentro de la foto de la funda (941x1672, centro 460,850, radio 318)
+  const iw = 941, ih = 1672, sc = land ? Math.min(W/iw, Hh/ih) : Math.max(W/iw, Hh/ih), ox = (W - iw*sc)/2, oy = (Hh - ih*sc)/2;
+  const r0 = 318*sc*1.02, x0 = ox + 460*sc, y0 = oy + 850*sc;
+  const tt = document.createElement('div'); tt.innerHTML = ttHTML(false, ''); const tte = tt.firstChild; st.appendChild(tte);
+  const rec = tte.querySelector('.rec'); rec.style.opacity = 0;
+  const lift = document.createElement('div'); lift.className = 'lift'; lift.innerHTML = '<div class="lbl"></div>';
+  Object.assign(lift.style, {width:2*r0+'px', height:2*r0+'px', left:(x0-r0)+'px', top:(y0-r0)+'px'}); st.appendChild(lift);
+  const trR = rec.getBoundingClientRect(), tx = trR.left + trR.width/2, ty = trR.top + trR.height/2, s1 = trR.width/(2*r0);
+  anim(tte, [{transform:'translate(-50%,-50%) translateY(110vh)'}, {transform:'translate(-50%,-50%) translateY(110vh)', offset:.36}, {transform:'translate(-50%,-50%)'}], {duration:1700});
+  anim(sl, [{opacity:1, transform:'none'}, {opacity:1, offset:.3}, {opacity:0, transform:'translateY(30vh) scale(1.08)'}], {duration:1400});
+  anim(lift, [
+    {transform:'translate(0,0) rotate(0deg) scale(1)', filter:'drop-shadow(0 4px 6px rgba(0,0,0,.4))'},
+    {transform:`translate(0,${-r0*.9}px) rotate(-40deg) scale(1.06)`, filter:'drop-shadow(0 30px 30px rgba(0,0,0,.55))', offset:.38},
+    {transform:`translate(${tx-x0}px,${ty-y0}px) rotate(-200deg) scale(${s1*1.04})`, filter:'drop-shadow(0 16px 18px rgba(0,0,0,.5))', offset:.85},
+    {transform:`translate(${tx-x0}px,${ty-y0}px) rotate(-260deg) scale(${s1})`, filter:'drop-shadow(0 2px 3px rgba(0,0,0,.5))'}], {duration:2300});
+  setTimeout(() => { rec.style.opacity = 1; lift.remove(); tte.classList.add('play'); }, 2300);
+  setTimeout(next, 3050);
+}
+/* cierre (también encima del video): cartas que se despliegan en abanico y el logotipo */
+function outro(st, finish){
+  const fan = document.createElement('div'); fan.className = 'fan'; st.appendChild(fan);
+  const picks = [1969, 1984, 1999, 2011, 2024].map(y => BANK.filter(s => s.y === y)[0] || shuffle(BANK)[0]);
+  picks.forEach((s, i) => { const d = document.createElement('div'); d.innerHTML = cardHTML(s); const card = d.firstChild; fan.appendChild(card);
+    const a = (i-2)*11, w = Math.min(innerWidth*.56, 330);
+    anim(card, [{transform:`translate(-50%,60vh) rotate(${a*2}deg)`, opacity:0}, {transform:`translate(calc(-50% + ${(i-2)*w*.2}px), ${Math.abs(i-2)*10}px) rotate(${a}deg)`, opacity:1}],
+      {duration:900, delay:i*110, easing:'cubic-bezier(.2,.9,.25,1.05)'}); });
+  const lg = document.createElement('div'); lg.className = 'logo'; lg.innerHTML = '<div class="wordmark">Rebobina<span class="dot">.</span></div><p>La línea del tiempo de la música</p>'; st.appendChild(lg);
+  anim(lg, [{opacity:0, transform:'translateY(18px)', filter:'blur(6px)'}, {opacity:1, transform:'none', filter:'blur(0)'}], {duration:900, delay:700});
+  setTimeout(finish, 2600);
 }
 function dealHome(){
   const el = $('#mini-tl'); if(!el) return;

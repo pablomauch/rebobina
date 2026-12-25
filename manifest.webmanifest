@@ -7,8 +7,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#120d3a",
-  "theme_color": "#120d3a",
+  "background_color": "#24140c",
+  "theme_color": "#24140c",
   "lang": "es",
   "categories": ["games", "music", "entertainment"],
   "icons": [

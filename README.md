@@ -1,4 +1,4 @@
-# Rebobina · v1.5.0
+# Rebobina · v2.0.0
 
 Juego musical para jugar en grupo: suena una canción y cada jugador la ubica, según su año, en su propia línea de tiempo. Gana quien junte primero las cartas de la meta.
 
@@ -32,3 +32,8 @@ Spotify solo entrega el contenido de playlists propias o colaborativas: para usa
 
 ## Publicar en GitHub Pages
 Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`.
+
+## Novedades v2.0.0
+- Diseño "objetos reales": mesa de nogal, tocadiscos, vinilos, cartas de cartón y fichas metálicas.
+- Pantalla de entrada (toca para entrar) e intro animada de unos 5 segundos. Si existe `assets/intro.mp4`, se usa ese video.
+- En Ajustes, desliza hacia abajo (o toca "Buscar actualización") para instalar una versión nueva.
