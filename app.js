@@ -2,7 +2,7 @@
    Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -1437,37 +1437,47 @@ const MIX_SLOTS = [
 ];
 const MIX_AT = [0, 2.2, 4.4, 6.45, 9.0];   // cortes, en sintonía con el video (el logotipo aparece a los 6,45 s)
 const MIX_FROM = 1.4;                       // saltar el fundido de entrada del clip
-let MIX = [], mixTimers = [];
+let mixTimers = [], mixT0 = 0;
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+// cuatro reproductores fijos: el toque de entrada los desbloquea todos (iPhone exige tocar para que suene)
+const MIX = MIX_SLOTS.map(() => { const e = new Audio(); e.preload = 'auto'; e.preservesPitch = false; e.webkitPreservesPitch = false; e.mozPreservesPitch = false; return e; });
+const MIXOK = MIX_SLOTS.map(() => false);
 function prepMix(){
-  MIX = MIX_SLOTS.map(() => null);
   MIX_SLOTS.forEach(async (slot, i) => {
     for(const [a, t] of shuffle(slot.slice())){
       const song = BANK.find(x => norm(x.t) === norm(t) && norm(firstArtist(x.a)).includes(norm(a).split(' ')[0])) || {id:'mix:'+a+t, a, t};
       const c = await findClip(song).catch(() => null);
-      if(c && c.url){ const el = new Audio(); el.preload = 'auto'; el.src = c.url; el.preservesPitch = false; el.webkitPreservesPitch = false; el.mozPreservesPitch = false; MIX[i] = el; el.load(); return; }
+      if(c && c.url){ const el = MIX[i]; el.src = c.url + '#t=' + MIX_FROM; el.load(); MIXOK[i] = true;
+        // llegó tarde, con la intro ya andando: si todavía es su turno, que entre igual
+        const e = (performance.now() - mixT0) / 1000;
+        if(introOn && mixT0 && e > MIX_AT[i] && e < MIX_AT[i+1] - .6){ el.play().catch(()=>{}); }
+        return; }
     }
   });
 }
+// se llama dentro del toque: la primera canción parte YA, sin silenciar, y las otras quedan desbloqueadas
 function mixStart(){
-  const els = MIX.filter(Boolean);
-  // desbloqueo dentro del toque: todos parten en silencio (iOS sí respeta 'muted')
-  els.forEach(el => { try{ el.muted = true; el.playbackRate = 1; el.play().catch(()=>{}); }catch(e){} });
+  MIX.forEach((el, i) => {
+    try{
+      if(!MIXOK[i] && !el.getAttribute('src')) el.src = SILENT;
+      el.muted = false; el.volume = 1; el.playbackRate = 1;
+      const p = el.play(); if(p && p.catch) p.catch(() => {});
+      if(i > 0 || !MIXOK[0]) el.pause();
+    }catch(e){}
+  });
+  mixGo();
 }
 function mixGo(){
-  const els = MIX.filter(Boolean);
-  const t0 = performance.now();
+  const t0 = mixT0 = performance.now();
   const at = (sec, fn) => mixTimers.push(setTimeout(fn, Math.max(0, sec*1000 - (performance.now() - t0))));
-  els.forEach(el => at(.05, () => { if(el.muted){ el.pause(); try{ el.currentTime = MIX_FROM; }catch(e){} } }));
   MIX.forEach((el, i) => {
-    if(!el) return;
     const on = MIX_AT[i], off = MIX_AT[i+1];
-    at(on, () => { try{ el.currentTime = MIX_FROM; el.playbackRate = 1; el.muted = false; el.play().catch(()=>{}); }catch(e){} });
-    // frenazo de cinta antes de cada corte (y al final)
-    for(let k = 1; k <= 5; k++) at(off - .32 + k*.06, () => { try{ el.playbackRate = Math.max(.5, 1 - k*.1); }catch(e){} });
-    at(off, () => { const next = MIX.slice(i+1).find(Boolean); if(next || i === MIX.length-1){ el.muted = true; el.pause(); } else el.playbackRate = 1; });
+    if(i > 0) at(on, () => { if(!MIXOK[i]) return; try{ el.currentTime = MIX_FROM; el.playbackRate = 1; el.play().catch(()=>{}); }catch(e){} });
+    for(let k = 1; k <= 5; k++) at(off - .32 + k*.06, () => { if(!MIXOK[i]) return; const nx = MIXOK.slice(i+1).some(Boolean); if(nx || i === MIX.length-1) try{ el.playbackRate = Math.max(.5, 1 - k*.1); }catch(e){} });
+    at(off, () => { if(!MIXOK[i]) return; const nx = MIXOK.slice(i+1).some(Boolean); if(nx || i === MIX.length-1) el.pause(); });
   });
 }
-function mixStop(){ mixTimers.forEach(clearTimeout); mixTimers = []; MIX.forEach(el => { if(el){ try{ el.muted = true; el.pause(); }catch(e){} } }); prepMix(); }
+function mixStop(){ mixTimers.forEach(clearTimeout); mixTimers = []; MIX.forEach(el => { try{ el.pause(); }catch(e){} }); }
 const anim = (el, kf, o) => el.animate(kf, Object.assign({fill:'both', easing:'cubic-bezier(.22,.8,.24,1)'}, o));
 async function hasIntroVideo(){ try{ const r = await fetch('assets/intro.mp4', {method:'HEAD', cache:'no-store'}); return r.ok && /video/.test(r.headers.get('content-type')||'video'); }catch(e){ return false; } }
 async function runIntro(){
@@ -1484,16 +1494,14 @@ async function runIntro(){
   const T0 = performance.now();
   if(innerWidth <= innerHeight && await hasIntroVideo()){
     const v = document.createElement('video'); v.src = 'assets/intro.mp4'; v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; st.appendChild(v);
-    let went = false; v.onplaying = () => { if(!went){ went = true; mixGo(); } };
     // la intro dura lo que dura el video: el logotipo aparece sobre el final y se cierra al terminar
     let logo = false; const showLogo = () => { if(logo) return; logo = true; logoIn(st); };
     v.ontimeupdate = () => { if(v.duration && v.currentTime > v.duration - 2.6) showLogo(); };
     v.onended = () => { showLogo(); setTimeout(finish, 350); };
     setTimeout(() => { showLogo(); setTimeout(finish, 900); }, 11000);
-    v.play().catch(() => { v.remove(); if(!went){ went = true; mixGo(); } codeIntro(st, () => outro(st, finish, T0)); });
+    v.play().catch(() => { v.remove(); codeIntro(st, () => outro(st, finish, T0)); });
     return;
   }
-  mixGo();
   codeIntro(st, () => outro(st, finish, T0));
 }
 /* intro dibujada con las fotos: el vinilo sale de la funda, cae en el tocadiscos y baja la aguja */
