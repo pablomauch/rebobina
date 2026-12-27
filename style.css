@@ -438,3 +438,5 @@ body.tvmode #app{max-width:none;padding:22px 34px}
 .rrows.tv .rr .top b{font-size:clamp(16px,1.5vw,24px)}.rrows.tv .rr .out{font-size:clamp(14px,1.25vw,20px)}
 .rrows.tv .rr .mk{font-size:clamp(12px,1.05vw,17px)}.rrows.tv .rr .top .av{width:clamp(30px,2.4vw,40px);height:clamp(30px,2.4vw,40px)}
 .rrows.tv .info{font-size:clamp(14px,1.2vw,19px)}
+.rr .out.joke{font-family:var(--serif);font-style:italic;font-weight:600;font-size:15px;max-width:58%;line-height:1.2}
+.rrows.tv .rr .out.joke{font-size:clamp(15px,1.35vw,22px)}

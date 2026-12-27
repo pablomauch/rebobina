@@ -51,3 +51,4 @@ Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`.
 
 ## Novedades v2.3.1
 - Resumen de cada ronda jugador por jugador: quién se lleva la carta, quién acertó pero fue más lento, y qué acertó o falló cada uno en lugar, artista, título y año (— si lo dejó en blanco).
+- Al que le va mal le toca un comentario con humor (todo mal, solo el artista, se le acabó el tiempo o no se atrevió a ubicarla).

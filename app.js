@@ -2,7 +2,7 @@
    Un equipo (celular, computador o TV) crea la sala (anfitrión): lleva la partida y hace sonar la música.
    Los demás se conectan directo a él por WebRTC (PeerJS). Con ?bc=1 se usa BroadcastChannel (pruebas). */
 'use strict';
-const VERSION = '2.3.1';
+const VERSION = '2.3.2';
 
 /* ====================== utilidades ====================== */
 const $ = s => document.querySelector(s);
@@ -1090,6 +1090,15 @@ function resultLines(v){
   if(v.coop) L.push([cur.coopLose ? 'bad' : 'info', `Vidas del equipo: ${v.coop.lives}`]);
   return L;
 }
+/* comentarios con humor para los que se equivocan (cada ronda elige uno; todos los equipos ven el mismo) */
+const JOKES = {
+  cero: ['Te falta cultura musical', 'Dedícate a otra cosa', '¿Seguro que escuchaste la canción?', 'Ni con Shazam la sacabas', '¿Tienes los audífonos al revés?', 'Apaga y vámonos', 'Tu playlist necesita terapia', 'Esto no es lo tuyo, y está bien', 'Ponte a escuchar música, por favor', 'Ni tu abuela se equivoca tanto'],
+  algo: ['Ponte a escuchar más radio', 'Cerca… pero de otra década', 'Le achuntaste a algo, por lo menos', 'Con buena intención no basta', 'Vas mejorando… lento, pero vas', 'Casi, si casi fuera suficiente', 'Ahí no era, compadre', 'Te faltó calle musical'],
+  artista: ['Sabes quién canta, pero no cuándo', 'Conoces al artista, no al calendario', 'Buen oído, mala memoria', 'El artista sí, la década ni cerca'],
+  tarde: ['¿Te quedaste dormido?', 'El tiempo no perdona', 'Más lento que trámite en el banco', 'Se te fue la micro', 'Pensando todavía, ¿no?'],
+  paso: ['Prudencia ante todo', 'Mejor no arriesgar, ¿no?', 'Cobarde, pero sabio', 'Aquí no ha pasado nada', 'Ni fu ni fa']
+};
+const pickJoke = (kind, seed) => { const L = JOKES[kind]; let h = 0; for(const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return L[h % L.length]; };
 /* resumen de la ronda jugador por jugador: qué acertó, qué no y quién se lleva la carta */
 function resultRowsHTML(v, tv){
   const cur = v.cur, r = cur.res;
@@ -1104,6 +1113,12 @@ function resultRowsHTML(v, tv){
   const out = d => { if(d.pl == null) return `<span class="out none">Solo respondió</span>`; if(d.role === 'chal' && d.pl === 'bad') return `<span class="out bad">${ic('close')}Desafió y perdió una ficha</span>`;
     if(r.traded && r.traded[d.pid]) return `<span class="out win">${ic('card')}Canjeó fichas</span>`;
     const o = OUT[d.pl] || OUT.none; let t = o[2];
+    // los que se equivocan se llevan un comentario con humor según qué tan mal les fue
+    if(['bad','none','pass'].includes(d.pl)){
+      const hits = [d.a === 1, d.t === 1, d.y >= 1].filter(Boolean).length;
+      const kind = d.pl === 'none' ? 'tarde' : d.pl === 'pass' ? 'paso' : hits === 0 ? 'cero' : d.a === 1 && hits === 1 ? 'artista' : 'algo';
+      return `<span class="out ${o[0]} joke">${esc(pickJoke(kind, v.k + ':' + d.pid))}</span>`;
+    }
     if(d.pl === 'miss' && r.miss[d.pid]) t = 'Bien ubicada, pero ' + r.miss[d.pid];
     return `<span class="out ${o[0]}">${ic(o[1])}${esc(t)}</span>`; };
   const gain = pid => r.why[pid] && r.why[pid].length ? `<p class="gain">${esc(r.why[pid].join(' · '))}</p>` : '';
